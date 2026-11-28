@@ -3847,20 +3847,380 @@ var Cross3v3View = BaseLayer.extend({
 })();
 
 (function () {
-    function button(layer, x, y, label, callback) {
+    function button(layer, x, y, label, callback, fontSize) {
         var btn = NumUnit.initButtonUI(UiRes.button_small_up, UiRes.button_small_down, callback, layer);
         btn.setPosition(x, y);
         layer.addChild(btn);
-        NumUnit.initLabelYellow(btn.width / 2, btn.height / 2, btn, 21, label);
+        NumUnit.initLabelYellow(btn.width / 2, btn.height / 2, btn, fontSize || 21, label);
         return btn;
     }
 
+    function heroIcon(parent, x, y, id, quality, size, dimmed) {
+        size = size || 36;
+        var icon = Hero.getIconByHeroIdNQuality(id, quality || 1);
+        if (!icon) return;
+        var face = NumUnit.initImage(x, y, "#head_" + icon + ".jpg", parent);
+        face.setScale(size / face.width);
+        face.setAnchorPoint(cc.p(.5, .5));
+        face.setPosition(x, y);
+        if (dimmed) face.setColor(cc.color(113, 107, 125));
+        if (quality) {
+            var frame = NumUnit.initImage(x, y, "#head_quality_" + quality + ".png", parent);
+            frame.setScale((size + 2) / frame.width);
+        frame.setAnchorPoint(cc.p(.5, .5));
+        frame.setPosition(x, y);
+            if (dimmed) frame.setOpacity(165);
+        }
+    }
+
+    var roundNames = ["Vòng ngoài", "Top 16", "Tứ kết", "Bán kết", "Chung kết"];
+
+    function feederName(id) {
+        var stages = /^(L|R)(16-|Q|S)([1-4]?)$/.exec(id || "");
+        if (!stages) return /^M\d+$/.test(id || "") ? "trận " + id.slice(1) : "";
+        var title = {"16-":"Top 16", Q:"tứ kết", S:"bán kết"}[stages[2]];
+        return title + (stages[3] ? " " + stages[3] : "") + (stages[1] === "L" ? " nhánh trái" : " nhánh phải");
+    }
+
+    function tournamentSeconds(deadline, now) {
+        return Math.max(0, Math.ceil((deadline - now) / 1000));
+    }
+
+    function tournamentClock(seconds) {
+        var minutes = Math.floor(seconds / 60);
+        var rest = seconds % 60;
+        return (minutes < 10 ? "0" : "") + minutes + ":" + (rest < 10 ? "0" : "") + rest;
+    }
+
+    var luanVoBattleBackground = "res/luan_vo/battle-arena-shinobiworld.jpg";
+
+    var nextLineupRequest = 0;
+
+    function recordedQuality(game, side, index) {
+        var draft = game.draft || game.recoveredLineup;
+        var quality = draft.qualities && draft.qualities[side] && draft.qualities[side][index];
+        var recovered = game.recoveredLineup;
+        if (!quality && recovered) {
+            var position = recovered.picks[side].indexOf(draft.picks[side][index]);
+            if (position >= 0) quality = recovered.qualities[side][position];
+        }
+        return quality > 0 ? quality : null;
+    }
+
+    function bracketPlate(node, x, y, width, height, cut, fill, edge) {
+        var left = x - width / 2, right = x + width / 2;
+        var top = y + height / 2, bottom = y - height / 2;
+        node.drawPoly([cc.p(left+cut, bottom), cc.p(right-cut, bottom), cc.p(right, bottom+cut),
+            cc.p(right, top-cut), cc.p(right-cut, top), cc.p(left+cut, top),
+            cc.p(left, top-cut), cc.p(left, bottom+cut)], fill, .65, edge);
+    }
+
+    function bracketDiamond(node, x, y, size, fill, edge) {
+        node.drawPoly([cc.p(x-size,y), cc.p(x,y-size), cc.p(x+size,y), cc.p(x,y+size)], fill, .5, edge);
+    }
+
+    var tournamentTeamColors = [
+        {base:[21,33,54], ridge:[48,80,117], metal:[105,160,204], ink:[184,220,248]},
+        {base:[49,28,44], ridge:[100,50,63], metal:[190,112,116], ink:[250,189,182]}
+    ];
+
+    function tournamentColor(values, alpha) {
+        return cc.color(values[0], values[1], values[2], alpha === undefined ? 255 : alpha);
+    }
+
+    var detailCornerArt = "res/luan_vo/draft-ornate-corner.png";
+
+    function drawDetailFrame(layer,x,y,width,height) {
+        var frame = new cc.DrawNode();
+        var clear = cc.color(0,0,0,0);
+        bracketPlate(frame,x,y-1,width+4,height+4,14,cc.color(11,9,22,155),clear);
+        bracketPlate(frame,x,y,width,height,14,cc.color(29,18,35,196),cc.color(165,137,145,220));
+        bracketPlate(frame,x,y,width-9,height-9,10,clear,cc.color(124,98,126,145));
+        layer.addChild(frame);
+        [-1,1].forEach(function (side) {
+            [-1,1].forEach(function (vertical) {
+                var corner = NumUnit.initImage(x+side*(width/2-5.5),y+vertical*(height/2-4),detailCornerArt,layer);
+                corner.setAnchorPoint(cc.p(.5,.5));
+                var scale = 42/corner.height;
+                corner.setScaleX(-side*scale);
+                corner.setScaleY(vertical*scale);
+            });
+        });
+    }
+
+    function drawDetailScore(layer, cx, y, names, score) {
+        var frame = new cc.DrawNode(), width = Math.min(293,WINSIZE.width*.29);
+        var clear = cc.color(0,0,0,0), gold = cc.color(233,179,113);
+        tournamentTeamColors.forEach(function (palette, side) {
+            var direction = side ? 1 : -1;
+            var x = cx + direction*(width/2+54);
+            var metal = tournamentColor(palette.metal);
+            bracketPlate(frame,x,y-1,width+3,35,11,cc.color(12,10,24,210),clear);
+            bracketPlate(frame,x,y,width,34,10,tournamentColor(palette.base),metal);
+            bracketPlate(frame,x,y,width-6,28,8,clear,tournamentColor(palette.ridge));
+            var lineX = x + direction * (width/2-14);
+            bracketDiamond(frame,lineX,y,3.3,tournamentColor(palette.ridge),metal);
+        });
+        bracketPlate(frame,cx,y,92,41,10,cc.color(61,34,44),gold);
+        bracketPlate(frame,cx,y,83,33,7,clear,cc.color(150,95,75));
+        layer.addChild(frame);
+        tournamentTeamColors.forEach(function (palette, side) {
+            var x = cx + (side ? 1 : -1) * (width/2+54);
+            var name = names[side];
+            var caption = NumUnit.initLabel(x,y,layer,16,name,tournamentColor(palette.ink));
+            var available = width-42;
+            while (caption.width > available && name.length > 4) {
+                name = name.slice(0,-1);
+                caption.setString(name+'…');
+            }
+        });
+        NumUnit.initLabelYellow(cx,y,layer,29,score.join('–'));
+    }
+
+    function drawTeamFrame(board,x,top,width,height,palette) {
+        var y = top-height/2;
+        var clear = cc.color(0,0,0,0), metal = tournamentColor(palette.metal);
+        var ridge = tournamentColor(palette.ridge), shine = tournamentColor(palette.ink,195);
+        bracketPlate(board,x,y-2,width+4,height+3,14,cc.color(10,10,21,166),clear);
+        bracketPlate(board,x,y,width,height,13,tournamentColor(palette.base,248),metal);
+        bracketPlate(board,x,y,width-9,height-9,9,clear,ridge);
+        [-1,1].forEach(function (side) {
+            var edge = x+side*width/2, bottom = top-height;
+            function at(dx,dy) { return cc.p(edge-side*dx,top-dy); }
+            board.drawPoly([at(0,38),at(0,13),at(6,17),at(6,32)],ridge,.55,metal);
+            board.drawPoly([at(0,13),at(13,0),at(17,6),at(6,17)],ridge,.55,metal);
+            board.drawPoly([at(13,0),at(72,0),at(62,6),at(17,6)],ridge,.55,metal);
+            board.drawSegment(at(14,2),at(61,2),.65,shine);
+            board.drawSegment(at(2,31),at(2,14),.65,shine);
+            board.drawSegment(cc.p(edge-side*6,bottom+30),cc.p(edge-side*6,bottom+14),.74,metal);
+            board.drawSegment(cc.p(edge-side*6,bottom+14),cc.p(edge-side*14,bottom+6),.74,metal);
+            board.drawSegment(cc.p(edge-side*14,bottom+6),cc.p(edge-side*43,bottom+6),.74,metal);
+        });
+    }
+
+    function drawDetailTeam(layer,x,top,width,height,palette) {
+        var board = new cc.DrawNode();
+        drawTeamFrame(board,x,top,width,height,palette);
+        var ridge = tournamentColor(palette.ridge), metal = tournamentColor(palette.metal);
+        var crestY = top - height*.10, crestWidth = Math.min(164,width*.40);
+        bracketPlate(board,x,crestY,crestWidth,25,8,ridge,metal);
+        var dividerY = top-height*.65;
+        [-1,1].forEach(function (side) {
+            var near = x+side*(crestWidth/2+10), far = x+side*(width/2-24);
+            board.drawSegment(cc.p(near,crestY),cc.p(far,crestY),.65,ridge);
+            bracketDiamond(board,near,crestY,2.5,ridge,metal);
+            board.drawSegment(cc.p(x+side*53,dividerY),cc.p(far,dividerY),.56,ridge);
+        });
+        layer.addChild(board);
+    }
+
+    var bracketRunes = [
+        [[[-3,-2],[1,-4],[0,0],[3,3]],[[-3,3],[2,-1]]],
+        [[[-3,-3],[2,-2],[-2,1],[4,3]],[[2,-4],[1,3]]],
+        [[[-3,-3],[-1,0],[3,-2],[1,3]],[[-4,2],[-1,0]]]
+    ];
+
+    function bracketTint(left, opacity) {
+        return left ? cc.color(212, 176, 255, opacity) : cc.color(255, 190, 137, opacity);
+    }
+
+    function drawBracketStroke(layer, points, ink, backing, dashWidth, backingWidth) {
+        // Carry the dash spacing through the bends so each connector reads as one stroke.
+        for (var p = 1; p < points.length; p++) {
+            var previous = points[p-1], point = points[p];
+            if (previous.x !== point.x || previous.y !== point.y) layer.drawSegment(previous, point, backingWidth, backing);
+        }
+        var offset = 0, dash = 2.8, interval = 5;
+        for (var k = 1; k < points.length; k++) {
+            var a = points[k-1], b = points[k], dx = b.x-a.x, dy = b.y-a.y;
+            var length = Math.sqrt(dx*dx + dy*dy);
+            if (length < .001) continue;
+            for (var mark = -offset; mark < length; mark += interval) {
+                var start = Math.max(0, mark), finish = Math.min(length, mark + dash);
+                if (finish > start) layer.drawSegment(
+                    cc.p(a.x+dx*start/length, a.y+dy*start/length),
+                    cc.p(a.x+dx*finish/length, a.y+dy*finish/length), dashWidth, ink);
+            }
+            offset = (offset + length) % interval;
+        }
+    }
+
+    function drawBracketRunes(layer, mid, fromY, vertical, height, runeInk) {
+        for (var d = 9; d < height-7; d += 12) {
+            var y = fromY + vertical*d;
+            bracketRunes[Math.floor(d/12) % bracketRunes.length].forEach(function (stroke) {
+                for (var p = 1; p < stroke.length; p++) {
+                    var start = stroke[p-1], end = stroke[p];
+                    layer.drawSegment(cc.p(mid-start[1], y-start[0]), cc.p(mid-end[1], y-end[0]), .53, runeInk);
+                }
+            });
+        }
+    }
+
+    function drawFinalBorder(layer, x, y, width, height, cut) {
+        var top = y + height / 2, bottom = y - height / 2;
+        [-1, 1].forEach(function (side) {
+            var rail = x + side * width / 2, corner = rail - side * cut;
+            var points = [cc.p(x,top), cc.p(corner,top), cc.p(rail,top-cut),
+                cc.p(rail,bottom+cut), cc.p(corner,bottom), cc.p(x,bottom)];
+            var left = side === -1;
+            drawBracketStroke(layer, points, bracketTint(left, 255), bracketTint(left, 91), .78, 1.35);
+            drawBracketRunes(layer, rail, top - cut, -1, height - cut * 2, bracketTint(left, 240));
+        });
+    }
+
+    function drawBracketWire(layer, from, fromY, to, toY, resolved) {
+        var horizontal = from <= to ? 1 : -1;
+        var mid = (from + to) / 2;
+        var vertical = toY >= fromY ? 1 : -1;
+        var height = Math.abs(toY - fromY);
+        var radius = Math.min(5, height / 2, Math.abs(mid - from) / 2);
+        var ink = bracketTint(horizontal > 0, resolved ? 239 : 125);
+        var backing = cc.color(44, 26, 50, resolved ? 194 : 132);
+        var points = [cc.p(from, fromY)];
+        if (radius) {
+            points.push(cc.p(mid - horizontal * radius, fromY));
+            for (var i = 1; i <= 4; i++) {
+                var t = i / 4;
+                points.push(cc.p(mid - horizontal * radius * (1-t) * (1-t), fromY + vertical * radius * t * t));
+            }
+            points.push(cc.p(mid, toY - vertical * radius));
+            for (var j = 1; j <= 4; j++) {
+                var u = j / 4;
+                points.push(cc.p(mid + horizontal * radius * u * u, toY - vertical * radius * (1-u) * (1-u)));
+            }
+        }
+        points.push(cc.p(to, toY));
+
+        drawBracketStroke(layer, points, ink, backing, .46, 1.3);
+        drawBracketRunes(layer, mid, fromY, vertical, height, bracketTint(horizontal > 0, resolved ? 224 : 113));
+        return {x:mid, y:toY, color:ink};
+    }
+
+    var activeDraftColors = [
+        {base:[27,52,82], ridge:[65,111,153], metal:[131,205,250], ink:[218,243,255]},
+        {base:[73,36,51], ridge:[140,72,87], metal:[247,145,137], ink:[255,217,208]}
+    ];
+
+    function drawInsetPlate(layer,x,y,width,height,cut,fill,edge,shadow) {
+        var node = new cc.DrawNode();
+        bracketPlate(node,x,y,width,height,cut,fill,edge);
+        bracketPlate(node,x,y,width-5,height-5,Math.max(2,cut-2),cc.color(0,0,0,0),shadow);
+        layer.addChild(node);
+    }
+
+    var draftSelectionSeal = "res/luan_vo/draft-selection-seal.png";
+    var draftOrnateFrame = "res/luan_vo/draft-ornate-frame.png";
+
+    function drawOrnateDraftFrame(layer,x,y,width,height) {
+        var surface = new cc.DrawNode();
+        bracketPlate(surface,x,y,width-64,height-44,13,cc.color(27,18,36,197),cc.color(0,0,0,0));
+        layer.addChild(surface);
+        var frame = NumUnit.initImage(x,y,draftOrnateFrame,layer);
+        frame.setScaleX(width / frame.width);
+        frame.setScaleY(height / frame.height);
+    }
+
+    function drawDraftLineupSlot(layer,x,y,size,id,quality) {
+        if (id) {
+            heroIcon(layer,x,y,id,quality,size);
+        } else {
+            var slot = NumUnit.initImage(x,y,"#head_quality_1.png",layer);
+            slot.setAnchorPoint(cc.p(.5,.5));
+            slot.setPosition(x,y);
+            slot.setScale((size+2)/slot.width);
+            slot.setColor(cc.color(156,163,185));
+            slot.setOpacity(119);
+        }
+    }
+
+    function draftScrollPercent(scroll, overflow) {
+        if (overflow <= 0) return 0;
+        return Math.max(0, Math.min(100, 100 * (1 + scroll.getInnerContainer().getPositionY() / overflow)));
+    }
+
+    function drawDraftScrollBar(layer, scroll, x, bottom, height, overflow) {
+        var rail = new cc.DrawNode();
+        var top = bottom + height;
+        var start = bottom + 18, end = top - 18;
+        var thumbHeight = Math.max(24, (end - start) * height / (height + overflow));
+        var thumbTop = end - thumbHeight / 2;
+        var travel = end - start - thumbHeight;
+        if (travel <= 0) return;
+
+        var gold = cc.color(250, 210, 147);
+        var trim = cc.color(154, 120, 107);
+        var shadow = cc.color(22, 19, 31);
+        rail.drawSegment(cc.p(x,start), cc.p(x,end), 4.5, trim);
+        rail.drawSegment(cc.p(x,start), cc.p(x,end), 3.6, shadow);
+        [1, -1].forEach(function (direction) {
+            var arrowY = direction > 0 ? top - 6 : bottom + 6;
+            rail.drawSegment(cc.p(x-3.6,arrowY - direction * 2), cc.p(x,arrowY + direction * 2), .9, gold);
+            rail.drawSegment(cc.p(x,arrowY + direction * 2), cc.p(x+3.6,arrowY - direction * 2), .9, gold);
+        });
+        layer.addChild(rail, 2);
+
+        var thumb = new cc.DrawNode();
+        var stem = thumbHeight / 2 - 4;
+        thumb.drawSegment(cc.p(0,-stem), cc.p(0,stem), 4.5, cc.color(102, 54, 44));
+        thumb.drawSegment(cc.p(0,-stem), cc.p(0,stem), 3.4, gold);
+        thumb.drawSegment(cc.p(0,-3), cc.p(0,3), .9, cc.color(131, 76, 54));
+        thumb.setPosition(x, thumbTop);
+        rail.addChild(thumb);
+        function syncThumb() {
+            var y = thumbTop - travel * draftScrollPercent(scroll, overflow) / 100;
+            if (Math.abs(thumb.getPositionY() - y) > .15) thumb.setPositionY(y);
+        }
+        syncThumb();
+        rail.schedule(syncThumb, 1 / 30);
+
+        var grabOffset = 0;
+        function scrollTo(y) {
+            var percent = 100 * (thumbTop - (y - grabOffset)) / travel;
+            scroll.jumpToPercentVertical(Math.max(0, Math.min(100, percent)));
+            syncThumb();
+        }
+        cc.eventManager.addListener(cc.EventListener.create({
+            event: cc.EventListener.TOUCH_ONE_BY_ONE,
+            swallowTouches: true,
+            onTouchBegan: function (touch) {
+                var point = rail.convertToNodeSpace(touch.getLocation());
+                if (Math.abs(point.x - x) > 12 || point.y < bottom - 3 || point.y > top + 3) return false;
+                var delta = point.y - thumb.getPositionY();
+                grabOffset = Math.abs(delta) <= thumbHeight / 2 ? delta : 0;
+                scrollTo(point.y);
+                return true;
+            },
+            onTouchMoved: function (touch) { scrollTo(rail.convertToNodeSpace(touch.getLocation()).y); }
+        }), rail);
+    }
+
+    function drawDraftSelection(scroll, x, y, size) {
+        var mark = new cc.DrawNode();
+        var edge = size / 2 + 3.5;
+        var left = cc.p(x - edge, y - edge), right = cc.p(x + edge, y + edge);
+        var clear = cc.color(0, 0, 0, 0);
+        mark.drawRect(left, right, clear, 3.2, cc.color(22, 13, 29, 235));
+        mark.drawRect(left, right, clear, 2.2, cc.color(244, 171, 65));
+        mark.drawRect(left, right, clear, 1.05, cc.color(255, 238, 182));
+        var bright = cc.color(255, 248, 213);
+        var length = Math.min(15, size / 4);
+        [-1, 1].forEach(function (horizontal) {
+            [-1, 1].forEach(function (vertical) {
+                var corner = cc.p(x + horizontal * edge, y + vertical * edge);
+                mark.drawSegment(corner, cc.p(corner.x - horizontal * length, corner.y), 1.55, bright);
+                mark.drawSegment(corner, cc.p(corner.x, corner.y - vertical * length), 1.55, bright);
+            });
+        });
+        scroll.addChild(mark, 4);
+        var sealSize = Math.min(30, size * .45);
+        var seal = NumUnit.initImage(x + edge - sealSize / 3, y + edge - sealSize / 3, draftSelectionSeal, scroll);
+        seal.setScale(sealSize / seal.width);
+        seal.setLocalZOrder(5);
+    }
+
     var LuanVoBracketView = BaseLayer.extend({
-        ctor: function (resume) {
-            this._resumeAfterReplay = resume || null;
-            this._super();
-        },
-        addRes: function () { this._super(res_cross_choose.concat(["res/luan_vo/shinobi-duel.png","res/luan_vo/shinobiworld-logo.png","res/luan_vo/guild_panel.png","res/luan_vo/team_name_frame.png","res/luan_vo/tean_ban1.png","res/luan_vo/tean_ban2.png"])); },
+        addRes: function () { this._super(res_cross_choose.concat(["res/luan_vo/shinobi-duel.png","res/luan_vo/shinobiworld-logo.png","res/luan_vo/guild_panel.png","res/luan_vo/team_name_frame.png","res/luan_vo/tean_ban1.png","res/luan_vo/tean_ban2.png",draftSelectionSeal,draftOrnateFrame,detailCornerArt])); },
 
         initLayer: function () {
             this._super();
@@ -3877,15 +4237,43 @@ var Cross3v3View = BaseLayer.extend({
             header.setScaleY(78 / header.height);
             var logo = NumUnit.initImage(cx, WINSIZE.height - 39, "res/luan_vo/shinobiworld-logo.png", this);
             logo.setScale(Math.min(300 / logo.width, 78 / logo.height));
-            var heading = NumUnit.initLabel(124, WINSIZE.height - 40, this, 18, "CÂY ĐẤU VÔ ĐỊCH", cc.color(255, 235, 204));
-            heading.setLocalZOrder(3);
+            this._boardHeading = NumUnit.initLabel(124, WINSIZE.height - 40, this, 18, "CÂY ĐẤU VÔ ĐỊCH", cc.color(255, 235, 204));
+            this._boardHeading.setLocalZOrder(3);
             NumUnit.initBtnClose(WINSIZE.width - 34, WINSIZE.height - 37, this, this.onClose);
             this._zoom = 1;
-            this._zoomButtons = [
-                button(this, WINSIZE.width - 189, WINSIZE.height - 39, "−", function () { self.changeZoom(-.25); }),
-                button(this, WINSIZE.width - 116, WINSIZE.height - 39, "+", function () { self.changeZoom(.25); })
-            ];
-            this._zoomButtons.forEach(function (btn) { btn.setScale(.42); });
+            this._zoomButtons = [-.25, .25].map(function (amount, index) {
+                var x = WINSIZE.width - 187 + index * 64, y = WINSIZE.height - 37;
+                var btn = NumUnit.initButtonUI(UiRes.button_small_up, UiRes.button_small_down, function () {
+                    self.changeZoom(amount);
+                }, self);
+                btn.setPosition(x, y);
+                btn.setScale(.47);
+                self.addChild(btn, 3);
+                var mark = new cc.DrawNode();
+                mark.drawSegment(cc.p(x - 7, y), cc.p(x + 7, y), 1.7, cc.color(63, 31, 22));
+                if (index) mark.drawSegment(cc.p(x, y - 7), cc.p(x, y + 7), 1.7, cc.color(63, 31, 22));
+                self.addChild(mark, 4);
+                return {button:btn,mark:mark};
+            });
+            this._back = new cc.Node();
+            this.addChild(this._back, 4);
+            var backX = 90, backY = WINSIZE.height - 38;
+            var backButton = NumUnit.initButtonUI(UiRes.button_small_up, UiRes.button_small_down, function () {
+                self.returnToBracket();
+            }, this);
+            backButton.setPosition(backX, backY);
+            backButton.setScale(.87);
+            backButton.setOpacity(0);
+            this._back.addChild(backButton);
+            this.drawPanel(this._back, backX, backY, 112, 32, cc.color(45, 26, 42, 245), cc.color(216, 157, 103));
+            var arrow = new cc.DrawNode();
+            var arrowInk = cc.color(255, 214, 155);
+            arrow.drawSegment(cc.p(backX - 39, backY), cc.p(backX - 27, backY), 1.15, arrowInk);
+            arrow.drawSegment(cc.p(backX - 39, backY), cc.p(backX - 34, backY + 5), 1.15, arrowInk);
+            arrow.drawSegment(cc.p(backX - 39, backY), cc.p(backX - 34, backY - 5), 1.15, arrowInk);
+            this._back.addChild(arrow);
+            NumUnit.initLabel(backX + 9, backY, this._back, 17, "Cây đấu", arrowInk);
+            this._back.setVisible(false);
             this._bracketLayer = new cc.Node();
             var mask = new cc.DrawNode();
             mask.drawRect(cc.p(0, 62), cc.p(WINSIZE.width, WINSIZE.height - 79),
@@ -3897,7 +4285,6 @@ var Cross3v3View = BaseLayer.extend({
             this.addChild(this._liveHeader, 4);
             header.setLocalZOrder(2);
             logo.setLocalZOrder(3);
-            this._zoomButtons.forEach(function (btn) { btn.setLocalZOrder(3); });
             this._status = NumUnit.initLabel(cx, cy, this, 23, "Đang tải sơ đồ Luận võ…");
             this._status.setLocalZOrder(2);
             this._mode = "bracket";
@@ -3955,7 +4342,7 @@ var Cross3v3View = BaseLayer.extend({
                     if (location.y < 62 || location.y > WINSIZE.height - 79) return;
                     var point = self._bracketLayer.convertToNodeSpace(location);
                     var found = self._matchTargets.filter(function (card) {
-                        return Math.abs(card.x - point.x) <= card.width / 2 && Math.abs(card.y - point.y) <= 19;
+                        return Math.abs(card.x - point.x) <= card.width / 2 && Math.abs(card.y - point.y) <= card.height / 2;
                     })[0];
                     if (found) self.openMatch(found.match);
                 }
@@ -3973,6 +4360,7 @@ var Cross3v3View = BaseLayer.extend({
                 if (!self._activeMatch || incoming.match.id !== self._activeMatch.id) return;
                 var previous = self._room;
                 self._room = incoming;
+                if (incoming.phase !== "draft") self._draftNoticeTurn = null;
                 if (packet.data.inventory) self._inventory = packet.data.inventory;
                 if (!previous || action === "choose" || previous.draft && self._room.draft &&
                     previous.draft.step !== self._room.draft.step) self._selectedHeroes = [];
@@ -3990,11 +4378,19 @@ var Cross3v3View = BaseLayer.extend({
                 if (action === "state" && previous && previous.phase === "draft" && incoming.phase === "draft" &&
                     previous.draft.step === incoming.draft.step && previous.draft.deadline === incoming.draft.deadline &&
                     self._draftTimerLabel) {
-                    self._draftTimerLabel.setString(self.draftCaption(incoming));
+                    self.updateDraftClock(incoming);
                 } else if (action === "state" && previous && previous.phase === "packing" && incoming.phase === "packing" &&
                     previous.deadline === incoming.deadline && String(previous.locked) === String(incoming.locked) &&
                     self._prepTimerLabel) {
-                    self._prepTimerLabel.setString(self.preparationCaption(incoming));
+                    self.updatePrepClock(incoming);
+                } else if (action === "state" && previous && previous.phase === incoming.phase &&
+                    (incoming.phase === "waiting" || incoming.phase === "between") &&
+                    (!self._faceoffStarting || self._faceoffStarting > incoming.serverTime) &&
+                    previous.deadline === incoming.deadline && previous.deadlineKind === incoming.deadlineKind &&
+                    previous.match.scheduledAt === incoming.match.scheduledAt && previous.match.roundOpened === incoming.match.roundOpened &&
+                    String(previous.ready) === String(incoming.ready) && previous.note === incoming.note &&
+                    JSON.stringify(previous.profiles) === JSON.stringify(incoming.profiles)) {
+                    self.updateFaceoffClock(incoming);
                 } else self.renderRoom();
                 self.closeExpiredPreparationEditor();
                 if (!self._pendingReplay && self._room.phase === "between" && self._room.side >= 0 && !self._room.ready[self._room.side] && action !== "ready")
@@ -4009,11 +4405,52 @@ var Cross3v3View = BaseLayer.extend({
                     else self.playReplay(packet.data.history);
                 }
             }, this);
+            EventDispatcher.shared().addListener("TournamentBet", function (cmd, packet) {
+                var data = packet.data, match = self._activeMatch;
+                if (self._mode !== "detail" || !data || !match || data.matchId !== match.id) return;
+                if (data.action === "place") self._placingBet = false;
+                if (data.error) {
+                    if (data.action === "place") {
+                        if (self._updateBetPopup) self._updateBetPopup(self._market,data.error);
+                        self.requestMarket("state");
+                    }
+                    return;
+                }
+                if (!data.market) return;
+                var changed = JSON.stringify(self._market) !== JSON.stringify(data.market);
+                self._market = data.market;
+                if (data.market.item) gamePlayer.updateItem(data.market.item);
+                if (data.action === "place" && data.market.own) {
+                    if (self._betPopup) self._betPopup.removeFromParent(true);
+                    self._betPopup = null;
+                    self._updateBetPopup = null;
+                    NumUnit.prompts("Đã lưu phiếu dự đoán.");
+                } else if (self._updateBetPopup) self._updateBetPopup(data.market);
+                if (changed) self.renderDetail();
+            }, this);
+            this.schedule(function () { self.requestMarket("state"); },2);
+            EventDispatcher.shared().addListener("TournamentLineup", function (cmd, packet) {
+                var lineup = packet.data;
+                var match = self._activeMatch;
+                if (!lineup || !match || lineup.matchId !== match.id) return;
+                var game;
+                if (self._mode === "detail")
+                    game = match.games.filter(function (item) { return item.game === lineup.game; })[0];
+                else if (self._mode === "room" && self._room.observer && self._refereeHistory)
+                    game = self._refereeHistory[lineup.game];
+                if (!game || game.lineupRequest !== lineup.request) return;
+                game.lineupRequest = null;
+                self.showPastLineup(game, lineup);
+            }, this);
             this.schedule(function () {
                 if (self._mode === "room" && self._room.phase !== "done" && !self._pendingReplay && !self._loadingArenaReplay) self.requestRoom("state");
-                if (self._mode === "detail" && self._activeMatch && self._activeMatch.waitingForReferee)
-                    Netty.shared().sendPackage("TournamentBracket", []);
             }, 1);
+            this.schedule(function () {
+                var match = self._activeMatch;
+                if (self._mode === "bracket" || self._mode === "detail" && match &&
+                    (match.betsEnabled || !match.canEnter && match.waitingForReferee && match.winner < 0) && !self._pendingReplay)
+                    Netty.shared().sendPackage("TournamentBracket", []);
+            }, 4);
             EventDispatcher.shared().addListener("TournamentBracket", function (cmd, packet) {
                 if (pkgReader.getPkgError(packet)) {
                     self._status.setString("Không tải được sơ đồ Luận võ.");
@@ -4021,33 +4458,41 @@ var Cross3v3View = BaseLayer.extend({
                 }
                 var tournament = packet.data && packet.data.tournament;
                 self.updateLiveHeader(tournament && tournament.streamUrl);
-                if (self._mode === "detail" && tournament && self._activeMatch && self._activeMatch.waitingForReferee) {
+                if (self._mode === "bracket") {
+                    var snapshot = JSON.stringify(tournament && tournament.matches.map(function (match) {
+                        return [match.slots, match.score, match.winner, match.phase, match.games.length,
+                            match.canEnter, match.waitingForReferee, match.scheduledAt, match.streamUrl, match.note, match.betsOpen];
+                    }));
+                    if (snapshot !== self._boardSnapshot) {
+                        self._boardSnapshot = snapshot;
+                        self.renderBracket(tournament);
+                    } else if (tournament) self._status.setString("");
+                }
+                else if (self._mode === "detail" && self._activeMatch && (self._activeMatch.betsEnabled || self._activeMatch.waitingForReferee) && tournament) {
                     var active = self._activeMatch;
-                    var next = tournament.matches.filter(function (item) { return item.id === active.id; })[0];
-                    if (next && (!next.waitingForReferee || next.streamUrl !== active.streamUrl)) {
+                    var next = tournament.matches.filter(function (match) { return match.id === active.id; })[0];
+                    if (next && (next.canEnter !== active.canEnter || next.winner !== active.winner || next.phase !== active.phase ||
+                        next.games.length !== active.games.length || next.betsOpen !== active.betsOpen)) {
                         self._activeMatch = next;
                         self.renderDetail();
                     }
                 }
-                if (self._mode !== "bracket") return;
-                self.renderBracket(tournament);
-                var resume = self._resumeAfterReplay;
-                self._resumeAfterReplay = null;
-                if (!resume || !tournament) return;
-                var match = tournament.matches.filter(function (item) { return item.id === resume.matchId; })[0];
-                if (!match) return;
-                self.openMatch(match);
-                if (resume.fromRoom && match.canEnter && match.winner < 0) self.requestRoom("join");
             }, this);
-            button(this, cx, 40, "Cây đấu", function () {
-                self._mode = "bracket";
-                self._activeMatch = null;
-                self._heldReplay = null;
-                self._pendingReplay = null;
-                self._pendingRoom = null;
-                self._bracketLayer.removeAllChildren();
-                Netty.shared().sendPackage("TournamentBracket", []);
-            });
+            Netty.shared().sendPackage("TournamentBracket", []);
+        },
+
+        returnToBracket: function () {
+            this._mode = "bracket";
+            this._activeMatch = null;
+            this._heldReplay = null;
+            this._pendingReplay = null;
+            this._pendingRoom = null;
+            this._room = null;
+            this._boardSnapshot = null;
+            this._zoom = 1;
+            this._bracketLayer.removeAllChildren();
+            this.showBracketChrome(true);
+            this._status.setString("Đang tải sơ đồ Luận võ…");
             Netty.shared().sendPackage("TournamentBracket", []);
         },
 
@@ -4071,7 +4516,12 @@ var Cross3v3View = BaseLayer.extend({
                 this._bracketLayer.setScale(1);
                 this._bracketLayer.setPosition(0, 0);
             }
-            this._zoomButtons.forEach(function (btn) { btn.setVisible(visible); });
+            this._zoomButtons.forEach(function (zoom) {
+                zoom.button.setVisible(visible);
+                zoom.mark.setVisible(visible);
+            });
+            this._boardHeading.setVisible(visible);
+            this._back.setVisible(!visible);
         },
 
         drawPanel: function (parent, x, y, w, h, fill, border) {
@@ -4088,6 +4538,27 @@ var Cross3v3View = BaseLayer.extend({
             parent.addChild(node);
         },
 
+        drawTournamentFrame: function (parent, x, y, w, h) {
+            var trim = new cc.DrawNode();
+            var lx = x - w / 2, rx = x + w / 2, by = y - h / 2, ty = y + h / 2;
+            var points = [cc.p(lx+15,by), cc.p(rx-15,by), cc.p(rx,by+15), cc.p(rx,ty-15),
+                cc.p(rx-15,ty), cc.p(lx+15,ty), cc.p(lx,ty-15), cc.p(lx,by+15)];
+            trim.drawPoly(points, cc.color(27, 18, 35, 196), 1, cc.color(164, 107, 87, 220));
+            var gold = cc.color(218, 158, 96), shade = cc.color(104, 53, 63, 210);
+            [-1, 1].forEach(function (sx) {
+                [-1, 1].forEach(function (sy) {
+                    var px = x + sx * w / 2, py = y + sy * h / 2;
+                    trim.drawSegment(cc.p(px - sx*4, py - sy*36), cc.p(px - sx*4, py - sy*17), .8, gold);
+                    trim.drawSegment(cc.p(px - sx*4, py - sy*17), cc.p(px - sx*17, py - sy*4), 1, gold);
+                    trim.drawSegment(cc.p(px - sx*17, py - sy*4), cc.p(px - sx*48, py - sy*4), .8, gold);
+                    trim.drawSegment(cc.p(px - sx*48, py - sy*4), cc.p(px - sx*83, py - sy*4), .65, shade);
+                    var dx = px - sx*18, dy = py - sy*18;
+                    trim.drawPoly([cc.p(dx-5,dy),cc.p(dx,dy-5),cc.p(dx+5,dy),cc.p(dx,dy+5)], shade, .7, gold);
+                });
+            });
+            parent.addChild(trim);
+        },
+
         drawSeries: function (layer, cx, y, names, score) {
             var self = this;
             var width = Math.min(300, WINSIZE.width * .3);
@@ -4095,18 +4566,17 @@ var Cross3v3View = BaseLayer.extend({
                 var x = cx + (side ? 1 : -1) * (width / 2 + 43);
                 var ink = side ? cc.color(232, 140, 130) : cc.color(139, 190, 245);
                 self.drawPanel(layer, x, y, width, 34, side ? cc.color(64, 38, 47, 255) : cc.color(32, 55, 84, 255), ink);
-                var caption = (side ? "ĐỎ  ·  " : "XANH  ·  ") + names[side];
+                var caption = names[side];
                 if (caption.length > 35) caption = caption.slice(0, 32) + "…";
                 NumUnit.initLabel(x, y, layer, 16, caption, ink);
             });
-            this.drawPanel(layer, cx, y, 72, 34, cc.color(45, 42, 41, 255), cc.color(191, 154, 92));
-            NumUnit.initLabelYellow(cx, y, layer, 22, score.join("–"));
+            this.drawPanel(layer, cx, y, 82, 40, cc.color(48, 32, 42), cc.color(222, 170, 110));
+            NumUnit.initLabelYellow(cx, y, layer, 29, score.join("–"));
         },
 
         renderBracket: function (tournament) {
-            this._zoom = 1;
-            this._bracketLayer.setScale(1);
-            this._bracketLayer.setPosition(0, 0);
+            this._bracketLayer.setScale(this._zoom);
+            this.positionBracket(this._bracketLayer.getPositionX(), this._bracketLayer.getPositionY());
             this.showBracketChrome(true);
             this._matchTargets = [];
             this._bracketLayer.removeAllChildren();
@@ -4120,61 +4590,156 @@ var Cross3v3View = BaseLayer.extend({
             var positions = {};
             var columns = {};
             var layer = this._bracketLayer;
-            var rounds = ["Vòng ngoài", "Top 16", "Tứ kết", "Bán kết", "Chung kết"];
-            var targets = this._matchTargets;
+            var self = this, targets = this._matchTargets;
             var lineLayer = new cc.DrawNode();
+            var seals = [];
             layer.addChild(lineLayer);
             tournament.matches.forEach(function (match) {
                 var column = match.side === "right" ? 9 - match.round : match.round - 1;
-                var x = 19 + stepX * (column + 0.5);
-                var sources = match.slots.map(function (slot) { return positions[slot.winnerOf]; }).filter(Boolean);
+                var x = 19 + stepX * (column + 0.5) + (match.round === 4 ? (column < 4 ? -4 : 4) : 0);
+                var sources = match.slots.map(function (slot) {
+                    var point = positions[slot.winnerOf];
+                    return point && {x:point.x, y:point.y, width:point.width, resolved:!!slot.player};
+                }).filter(Boolean);
                 var row = columns[column] || 0;
                 var y = sources.length ? sources.reduce(function (total, point) { return total + point.y; }, 0) / sources.length :
                     top - 37 - row * stepY;
+                var finalMatch = match.round === 5;
                 if (row === 0) {
-                    var tab = NumUnit.initImage(x, top + 5, "res/luan_vo/team_name_frame.png", layer);
-                    tab.setScaleX(stepX * .92 / tab.width);
-                    tab.setScaleY(19 / tab.height);
-                    NumUnit.initLabelYellow(x, top + 5, layer, 12, rounds[match.round - 1] + " · BO" + match.bestOf);
+                    var titleY = top + 5;
+                    if (finalMatch) {
+                        var titlePlate = new cc.DrawNode();
+                        var gold = cc.color(233, 175, 103);
+                        bracketPlate(titlePlate, x, titleY, stepX * 1.06, 24, 7, cc.color(76, 32, 45, 250), gold);
+                        bracketPlate(titlePlate, x, titleY, stepX * 1.06 - 5, 19, 5, cc.color(0,0,0,0), cc.color(150, 83, 69));
+                        [-1, 1].forEach(function (side) {
+                            bracketDiamond(titlePlate, x + side * stepX * .46, titleY, 2.2, gold, gold);
+                        });
+                        layer.addChild(titlePlate);
+                    } else {
+                        var tab = NumUnit.initImage(x, titleY, "res/luan_vo/team_name_frame.png", layer);
+                        tab.setScaleX(stepX * .92 / tab.width);
+                        tab.setScaleY(19 / tab.height);
+                    }
+                    var title = roundNames[match.round - 1];
+                    NumUnit.initLabelYellow(x, titleY, layer, finalMatch ? 13 : 12,
+                        (finalMatch ? title.toUpperCase() : title) + " · BO" + match.bestOf);
                 }
                 columns[column] = row + 1;
-                positions[match.id] = cc.p(x, y);
-                targets.push({x:x, y:y, width: stepX * .87, match:match});
-                sources.forEach(function (source) {
+                var cardWidth = stepX * (finalMatch ? 1.04 : .88);
+                var cardHeight = finalMatch ? 74 : 43;
+                positions[match.id] = {x:x,y:y,width:cardWidth};
+                targets.push({x:x, y:y, width:cardWidth, height:cardHeight, match:match});
+                sources.forEach(function (source, index) {
                     var direction = source.x < x ? 1 : -1;
-                    var from = source.x + direction * stepX * .43;
-                    var to = x - direction * stepX * .43;
-                    var mid = (from + to) / 2;
-                    var ink = direction > 0 ? cc.color(213, 172, 249, 255) : cc.color(248, 188, 132, 255);
-                    lineLayer.drawSegment(cc.p(from, source.y), cc.p(mid, source.y), 1, ink);
-                    lineLayer.drawSegment(cc.p(mid, source.y), cc.p(mid, y), 1, ink);
-                    lineLayer.drawSegment(cc.p(mid, y), cc.p(to, y), .55, ink);
-                    var delta = y >= source.y ? 1 : -1;
-                    for (var sy = source.y + delta * 10; Math.abs(sy - source.y) < Math.abs(y - source.y) - 7; sy += delta * 12) {
-                        lineLayer.drawSegment(cc.p(mid - 3, sy - 2), cc.p(mid + 2, sy + 2), .65, ink);
-                        lineLayer.drawSegment(cc.p(mid + 2, sy + 2), cc.p(mid - 2, sy + 4), .65, ink);
-                    }
+                    var joint = drawBracketWire(lineLayer, source.x + direction*source.width/2, source.y,
+                        x - direction*cardWidth/2, y, source.resolved);
+                    if (sources.length === 2 && !finalMatch && index === 0) seals.push(joint);
                 });
-                if (sources.length === 2 && match.side !== "center") {
-                    var sealX = x + (match.side === "right" ? 1 : -1) * stepX / 2;
-                    lineLayer.drawDot(cc.p(sealX, y), 6, cc.color(53, 32, 61, 255));
-                    NumUnit.initLabelYellow(sealX, y, layer, 9, "印");
+                var live = match.winner < 0 && ["draft", "packing", "locked", "running", "between"].indexOf(match.phase) >= 0;
+                var rightWing = match.side === "right";
+                var fill = finalMatch ? cc.color(55, 27, 45, 251) : rightWing ?
+                    cc.color(48, 27, 39, 248) : cc.color(32, 29, 55, 248);
+                var edge = finalMatch || live ? cc.color(237, 179, 105) : rightWing ?
+                    cc.color(162, 103, 93) : cc.color(132, 108, 163);
+                var accent = finalMatch || live ? cc.color(247, 200, 126) : rightWing ?
+                    cc.color(219, 150, 119) : cc.color(184, 156, 222);
+                var plate = new cc.DrawNode();
+                var left = x - cardWidth / 2, right = x + cardWidth / 2;
+                var clear = cc.color(0, 0, 0, 0);
+                var cut = finalMatch ? 9 : 6;
+                bracketPlate(plate, x, y - 1.5, cardWidth + 3, cardHeight + 2, cut + 1, cc.color(17, 12, 29, 167), clear);
+                bracketPlate(plate, x, y, cardWidth, cardHeight, cut, fill, finalMatch ? clear : edge);
+                var innerEdge = cc.color(edge.r, edge.g, edge.b, finalMatch ? 155 : 85);
+                if (!finalMatch) {
+                    bracketPlate(plate, x, y, cardWidth - 5, cardHeight - 5, cut - 2, clear, innerEdge);
+                    var topY = y + cardHeight / 2;
+                    var bottomY = y - cardHeight / 2;
+                    [-1, 1].forEach(function (side) {
+                        var rail = x + side * cardWidth / 2, corner = rail - side * cut;
+                        plate.drawSegment(cc.p(corner, topY), cc.p(rail-side, topY-cut+1), .8, accent);
+                        plate.drawSegment(cc.p(corner, bottomY), cc.p(rail-side, bottomY+cut-1), .65, innerEdge);
+                    });
                 }
-                var card = NumUnit.initImage(x, y, "res/luan_vo/guild_panel.png", layer);
-                card.setScaleX(stepX * .87 / card.width);
-                card.setScaleY(36 / card.height);
+                if (finalMatch) {
+                    var emblemY = y + 23;
+                    bracketDiamond(plate, x, emblemY, 6.5, cc.color(99, 44, 52), accent);
+                    bracketDiamond(plate, x, emblemY, 2.8, accent, accent);
+                    [-1, 1].forEach(function (side) {
+                        var ornament = bracketTint(side === -1, 178);
+                        plate.drawSegment(cc.p(x + side*11, emblemY), cc.p(x + side*34, emblemY), .55, ornament);
+                        bracketDiamond(plate, x + side*38, emblemY, 1.9, ornament, ornament);
+                    });
+                }
+                var rowY = y - (finalMatch ? 9 : 0);
+                var hasScore = match.winner >= 0 || match.score[0] || match.score[1];
+                var scoreDivider = right - 21;
+                if (hasScore) plate.drawRect(cc.p(scoreDivider, rowY - 17), cc.p(right - 4, rowY + 17),
+                    cc.color(16, 14, 27, 150), 0, clear);
                 match.slots.forEach(function (slot, index) {
-                    var name = slot.player ? (slot.luckyBye ? "★ " : "") + "S" + slot.player.serverId + " " + slot.player.name :
-                        "Chờ " + slot.winnerOf;
-                    if (name.length > 13) name = name.slice(0, 12) + "…";
-                    var score = match.score[0] || match.score[1] ? " " + match.score[index] : "";
-                    NumUnit.initLabel(x, y + (index ? -9 : 9), layer, 12, name + score, cc.color(43, 29, 33));
+                    var wins = index === match.winner;
+                    if (!wins) return;
+                    var py = rowY + (index ? -10 : 10);
+                    bracketPlate(plate, x, py, cardWidth - 8, 17, 3, cc.color(122, 74, 40, 155), clear);
+                    plate.drawSegment(cc.p(left + 4, py-3.5), cc.p(left + 4, py+3.5), 1, accent);
                 });
+                plate.drawSegment(cc.p(left+5,rowY), cc.p(right-5,rowY), .45, innerEdge);
+                if (hasScore) plate.drawSegment(cc.p(scoreDivider,rowY-17), cc.p(scoreDivider,rowY+17), .45, innerEdge);
+                if (finalMatch) drawFinalBorder(plate, x, y, cardWidth, cardHeight, cut);
+                layer.addChild(plate);
+                match.slots.forEach(function (slot, index) {
+                    var py = rowY + (index ? -10 : 10);
+                    var wins = index === match.winner;
+                    var ink = wins ? cc.color(255, 224, 155) : !slot.player || match.winner >= 0 ?
+                        cc.color(179, 159, 177) : cc.color(250, 235, 222);
+                    var name = slot.player ? (slot.luckyBye ? "★ " : "") + slot.player.name :
+                        (feederName(slot.winnerOf) ? "Chờ kết quả" : "Chờ tuyển thủ");
+                    var font = finalMatch ? 15 : 14;
+                    var nameX = left + (slot.player ? 25 : 8);
+                    if (slot.player) NumUnit.initLabel(left + 15, py, layer, 10, "S" + slot.player.serverId,
+                        wins ? cc.color(239, 181, 111) : cc.color(179, 158, 188));
+                    var caption = NumUnit.initLabel(nameX, py, layer, font, name, ink);
+                    var available = (hasScore ? scoreDivider - 2 : right - 5) - nameX;
+                    var minScale = finalMatch ? .86 : .91;
+                    while (caption.width * minScale > available && name.length > 3) {
+                        name = name.slice(0, -1);
+                        caption.setString(name + "…");
+                    }
+                    if (caption.width > available) caption.setScaleX(available / caption.width);
+                    caption.setAnchorPoint(cc.p(0,.5));
+                    caption.setPosition(nameX,py);
+                    if (hasScore) NumUnit.initLabel(right - 11.5, py, layer, font, String(match.score[index]), ink);
+                });
+                if (match.betsOpen) {
+                    var badgeX = right - 9, badgeY = y + cardHeight/2 - 3;
+                    var coin = new cc.DrawNode();
+                    coin.drawDot(cc.p(badgeX,badgeY),5,cc.color(90,53,30));
+                    coin.drawDot(cc.p(badgeX,badgeY),3.2,cc.color(251,188,81));
+                    layer.addChild(coin);
+                }
+                if (live) {
+                    var badgeY = y + cardHeight / 2 + (finalMatch ? 8 : 5);
+                    self.drawPanel(layer, x, badgeY, 54, 13, cc.color(112, 40, 45), cc.color(230, 137, 100));
+                    NumUnit.initLabel(x, badgeY, layer, 9, "ĐANG ĐẤU", cc.color(255, 222, 162));
+                }
+            });
+            var sealLayer = new cc.DrawNode();
+            layer.addChild(sealLayer);
+            seals.forEach(function (seal) {
+                var center = cc.p(seal.x, seal.y);
+                sealLayer.drawDot(center, 6, seal.color);
+                sealLayer.drawDot(center, 5.1, cc.color(50, 30, 50));
+                NumUnit.initLabel(seal.x, seal.y, layer, 8, "印", seal.color);
             });
         },
 
         openMatch: function (match) {
             this._activeMatch = match;
+            this._market = null;
+            this._placingBet = false;
+            this._selectedGame = null;
+            this._draftNoticeTurn = null;
+            this._refereeHistory = {};
             this._heldReplay = null;
             this._pendingReplay = null;
             this._inventory = [];
@@ -4186,6 +4751,7 @@ var Cross3v3View = BaseLayer.extend({
             this._filter = 0;
             this._page = 0;
             this.renderDetail();
+            this.requestMarket("state");
         },
 
         replay: function (game) {
@@ -4203,11 +4769,15 @@ var Cross3v3View = BaseLayer.extend({
         updateLiveHeader: function (url) {
             if (this._liveUrl === url) return;
             this._liveUrl = url;
-            this._zoomButtons.forEach(function (btn, index) { btn.setPositionX(url ? 65 + index * 55 : WINSIZE.width - 189 + index * 73); });
+            this._zoomButtons.forEach(function (zoom, index) {
+                var offset = url ? -68 : 0;
+                zoom.button.setPositionX(WINSIZE.width - 187 + index * 64 + offset);
+                zoom.mark.setPositionX(offset);
+            });
             var header = this._liveHeader;
             header.removeAllChildren();
             if (!url) return;
-            var x = WINSIZE.width - 145, y = WINSIZE.height - 39;
+            var x = WINSIZE.width - 115, y = WINSIZE.height - 39;
             var hit = NumUnit.initButtonUI(UiRes.button_small_up, UiRes.button_small_down, function () {
                 if (cc.sys.openURL) cc.sys.openURL(url);
                 else NumUnit.prompts(url);
@@ -4230,31 +4800,431 @@ var Cross3v3View = BaseLayer.extend({
         },
 
         renderDetail: function () {
-            var self = this;
-            var match = this._activeMatch;
-            var layer = this._bracketLayer;
+            var self = this, match = this._activeMatch, layer = this._bracketLayer;
             var cx = WINSIZE.width / 2, top = WINSIZE.height - 110;
+            var panelWidth = Math.min(1040, WINSIZE.width - 88);
             layer.removeAllChildren();
-            var paper = NumUnit.initImage(cx, WINSIZE.height / 2 - 9, "res/luan_vo/guild_panel.png", layer);
-            paper.setScaleX((WINSIZE.width - 110) / paper.width);
-            paper.setScaleY((WINSIZE.height - 153) / paper.height);
-            var detailTitle = NumUnit.initImage(cx, top, "#panel_normal_title.png", layer);
-            detailTitle.setScaleX((WINSIZE.width - 140) / detailTitle.width);
-            detailTitle.setScaleY(34 / detailTitle.height);
-            var names = match.slots.map(function (slot) { return slot.player ? "S" + slot.player.serverId + " · " + slot.player.name : "Chờ " + slot.winnerOf; });
-            NumUnit.initLabelYellow(cx, top, layer, 26, match.id + " · BO" + match.bestOf);
-            this.drawSeries(layer, cx, top - 34, names, match.score);
-            match.games.forEach(function (game, index) {
-                var x = cx + ((index % 4) - Math.min(3, match.games.length - 1) / 2) * 145;
-                var y = top - 96 - Math.floor(index / 4) * 52;
-                if (game.walkover) NumUnit.initLabelYellow(x, y, layer, 15, "Ván " + game.game + ": " + (game.winner ? "Đỏ" : "Xanh") + " thắng (xử)");
-                else button(layer, x, y, "Xem ván " + game.game, function () { self.replay(game.game); }).setScale(.85);
+            drawDetailFrame(layer,cx,(top+86)/2,panelWidth,top-74);
+            NumUnit.initLabelYellow(cx, top - 11, layer, 25, roundNames[match.round - 1].toUpperCase() + " · BO" + match.bestOf);
+            var names = match.slots.map(function (slot) {
+                return slot.player ? "S" + slot.player.serverId + " · " + slot.player.name : "Chờ kết quả " + feederName(slot.winnerOf);
             });
-            if (match.note) NumUnit.initLabelYellow(cx, 150, layer, 15, match.note);
-            if (match.waitingForReferee && match.winner < 0 && !match.canEnter)
-                NumUnit.initLabelYellow(cx, top - 64, layer, 15, "Chờ trọng tài mở phòng");
+            drawDetailScore(layer, cx, top - 52, names, match.score);
+            var betEnded = match.winner >= 0 || this._market && this._market.status === "done";
+            if (match.betsEnabled && !betEnded) this.drawBetCard(layer,names,cx,top,panelWidth,match.games.length > 0);
+
+            var games = match.games;
+            var selected = games.filter(function (game) { return game.game === self._selectedGame; })[0] || games[games.length - 1];
+            if (selected) {
+                this._selectedGame = selected.game;
+                var spacing = Math.min(112, (panelWidth - 40) / games.length);
+                games.forEach(function (game, index) {
+                    var x = cx + (index - (games.length - 1) / 2) * spacing;
+                    var active = game === selected;
+                    var y = top - 105;
+                    var tab = NumUnit.initButtonUI(UiRes.button_small_up, UiRes.button_small_down, function () {
+                        self._selectedGame = game.game;
+                        self.renderDetail();
+                    }, self);
+                    var width = Math.min(84,spacing-9);
+                    tab.setPosition(x,y);
+                    tab.setScale(Math.min(.72, width / tab.width));
+                    tab.setOpacity(0);
+                    layer.addChild(tab);
+                    var tabArt = new cc.DrawNode();
+                    var palette = tournamentTeamColors[game.winner ? 1 : 0];
+                    var edge = active ? cc.color(240,184,112) : tournamentColor(palette.ridge);
+                    bracketPlate(tabArt,x,y,width,33,7,active ? cc.color(90,47,49) : cc.color(40,29,46),edge);
+                    bracketPlate(tabArt,x,y,width-6,27,5,cc.color(0,0,0,0),
+                        active ? cc.color(165,103,76) : cc.color(88,64,83));
+                    tabArt.drawSegment(cc.p(x-width/2+9,y-16.5),cc.p(x+width/2-9,y-16.5),
+                        active ? 1.5 : .8, tournamentColor(palette.metal));
+                    layer.addChild(tabArt);
+                    NumUnit.initLabel(x,y,layer,15,"Ván "+game.game,active ? cc.color(255,227,173) : cc.color(215,194,203));
+                });
+                var winner = match.slots[selected.winner] && match.slots[selected.winner].player;
+                var winnerName = winner && winner.name ? winner.name : "Tuyển thủ";
+                if (winnerName.length > 32) winnerName = winnerName.slice(0,31) + "…";
+                var result = "Ván " + selected.game + " · " + winnerName + " thắng";
+                if (selected.walkover) result += " · Xử thắng";
+                NumUnit.initLabelYellow(cx, top - 155, layer, 19, result);
+                this.loadGameLineup(selected);
+                this.renderGameDraft(layer, selected, cx, top - 179, panelWidth);
+            } else {
+                var message = match.note ||
+                    (match.waitingForReferee && match.winner < 0 && !match.canEnter ? "Chờ trọng tài mở phòng" : "Chưa có ván đấu.");
+                NumUnit.initLabelYellow(cx, top - (match.betsEnabled ? 111 : 154), layer, 19, message);
+                if (match.scheduledAt) {
+                    var date = new Date(match.scheduledAt + 7 * 3600000);
+                    NumUnit.initLabelYellow(cx, top - (match.betsEnabled ? 139 : 186), layer, 14,
+                        "Lịch đấu " + date.toISOString().slice(0, 16).replace("T", " ") + " (UTC+7)");
+                }
+            }
+
+            var actions = [];
+            if (selected && !selected.walkover)
+                actions.push(["Xem lại ván " + selected.game, function () { self.replay(selected.game); }]);
             if (match.canEnter && match.slots.every(function (slot) { return !!slot.player; }) && match.winner < 0)
-                button(layer, cx, 100, "Vào phòng", function () { self.requestRoom("join"); });
+                actions.push(["Vào phòng", function () { self.requestRoom("join"); }]);
+            if (betEnded && this._market) actions.push([this._market.own ? "Xem phiếu" : "Kết quả cược", function () { self.openBetPopup(names); }]);
+            var main = actions.filter(function (action) { return action[0] === "Vào phòng"; })[0] || actions[0];
+            if (main) button(layer,cx,109,main[0],main[1],19).setScale(.94);
+            actions.filter(function (action) { return action !== main; }).forEach(function (action, index) {
+                var x = cx + (index === 0 ? -155 : 155);
+                self.roomLink(layer,x,109,action[0],action[1]);
+            });
+        },
+
+        requestMarket: function (action, payload) {
+            if (this._mode !== "detail" || !this._activeMatch || !this._activeMatch.betsEnabled) return;
+            Netty.shared().sendPackage("TournamentBet", [this._activeMatch.id, action, payload || {}]);
+        },
+
+        drawBetCard: function (layer, names, cx, top, panelWidth, compact) {
+            var market = this._market;
+            var self = this;
+            var width = Math.min(compact ? 620 : 650, panelWidth - 36);
+            var y = top - (compact ? 79 : 258);
+            var colors = [cc.color(153, 208, 255), cc.color(255, 172, 153)];
+            var state = market ? this.betStatus(market.status) : "Đang tải…";
+            var ticket = market && market.own;
+            this.drawPanel(layer, cx, y, width, compact ? 28 : 132, cc.color(30,25,45,242), cc.color(202,153,98));
+            if (compact) {
+                var summary = ticket ? this.betTicketText(ticket) : market ? state : "Đang tải…";
+                NumUnit.initLabel(cx - 11, y, layer, 14, "Xu Cược  ·  " + summary, cc.color(246,217,171));
+                if (ticket) this.roomLink(layer,cx + width/2 + 68,y,"Xem phiếu",function () { self.openBetPopup(names); });
+                return;
+            }
+            NumUnit.initLabelYellow(cx,y+45,layer,20,"DỰ ĐOÁN THẮNG CẶP");
+            NumUnit.initLabel(cx, y + 22, layer, 14, market ?
+                state + "  ·  Số dư " + this.betNumber(market.balance) + " xu" : state, cc.color(219,194,171));
+            if (!market) return;
+            var barWidth = width - 50;
+            var bars = new cc.DrawNode();
+            this.drawBetShareBar(bars,cx,y-19.5,barWidth,7,market);
+            layer.addChild(bars);
+            colors.forEach(function (color, side) {
+                var x = cx + (side ? 1 : -1) * barWidth / 4;
+                NumUnit.initLabel(x,y-1,layer,17,self.betShareText(market,side),color);
+            });
+            if (market.canBet || ticket) {
+                var label = ticket ? "Xem phiếu" : "Đặt xu";
+                button(layer,cx,y - 44,label,function () { self.openBetPopup(names); },22).setScale(.61);
+                if (ticket) NumUnit.initLabelYellow(cx - width/3, y-43, layer, 13, this.betTicketText(ticket));
+            } else if (market.status === "open") {
+                NumUnit.initLabel(cx,y-44,layer,14,"Dành cho người xem",cc.color(208,184,185));
+            }
+        },
+
+        betNumber: function (value) { return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, "."); },
+        betRate: function (rate) { return rate === null ? "—" : "×" + rate.toFixed(2).replace(".", ","); },
+        drawBetShareBar: function (node, x, y, width, height, market) {
+            var total = market.totals[0] + market.totals[1];
+            var start = x-width/2, end = x+width/2;
+            var split = total ? start + width*market.totals[0]/total : x;
+            var low = y-height/2, high = y+height/2;
+            var blue = cc.color(77,153,227), red = cc.color(212,102,94);
+            node.clear();
+            node.drawRect(cc.p(start-1,low-1),cc.p(end+1,high+1),cc.color(15,13,24),.5,cc.color(148,111,137));
+            if (split > start) node.drawRect(cc.p(start,low),cc.p(split,high),blue,0,blue);
+            if (split < end) node.drawRect(cc.p(split,low),cc.p(end,high),red,0,red);
+            if (split > start && split < end) node.drawSegment(cc.p(split,low-1),cc.p(split,high+1),.55,cc.color(249,216,180));
+        },
+        betShareText: function (market, side) {
+            var total = market.totals[0] + market.totals[1];
+            if (!total) return this.betRate(market.rates[side]);
+            var left = Math.round(market.totals[0] * 100 / total);
+            return (side ? 100-left : left) + "%  ·  " + this.betRate(market.rates[side]);
+        },
+        betStatus: function (status) {
+            return {open:"Đang mở cược",locked:"Đã khóa cược",done:"Đã kết thúc",pending:"Chờ đủ tuyển thủ"}[status] || "";
+        },
+        betTicketText: function (ticket) {
+            if (ticket.payout === null) return "Đã đặt " + this.betNumber(ticket.amount) + " xu";
+            if (ticket.refunded) return "Hoàn " + this.betNumber(ticket.payout) + " xu";
+            return "Đặt " + this.betNumber(ticket.amount) + " · Nhận " + this.betNumber(ticket.payout) + " xu";
+        },
+
+        openBetPopup: function (names) {
+            if (this._betPopup || !this._market) return;
+            var self = this, root = new cc.Layer(), market = this._market, ticket = market.own;
+            var total = market.totals[0] + market.totals[1];
+            var empty = !ticket && !market.canBet && !total;
+            var placing = !ticket && market.canBet;
+            var w = WINSIZE.width, h = WINSIZE.height, cx = w/2, cy = h/2;
+            var width = Math.min(empty ? 386 : placing ? 600 : 510,w-24);
+            var height = empty ? 161 : placing ? 356 : ticket ? 254 : 246;
+            var top = cy+height/2, bottom = cy-height/2;
+            var gold = cc.color(250,218,159), ink = cc.color(231,216,226), muted = cc.color(181,157,184);
+            var clear = cc.color(0,0,0,0);
+            this._betPopup = root;
+            this.addChild(root,150);
+            root.addChild(new cc.LayerColor(cc.color(7,8,18,193),w,h));
+            cc.eventManager.addListener(cc.EventListener.create({event:cc.EventListener.TOUCH_ONE_BY_ONE,
+                swallowTouches:true,onTouchBegan:function(){return true;}}),root);
+
+            function plate(x,y,wide,tall,cut,fill,edge) {
+                var node = new cc.DrawNode();
+                bracketPlate(node,x,y,wide,tall,cut,fill,edge);
+                root.addChild(node);
+                return node;
+            }
+            function divider(y) {
+                var node = new cc.DrawNode();
+                var tint = cc.color(127,86,115);
+                node.drawSegment(cc.p(cx-width/2+24,y),cc.p(cx-13,y),.6,tint);
+                node.drawSegment(cc.p(cx+13,y),cc.p(cx+width/2-24,y),.6,tint);
+                bracketDiamond(node,cx,y,3.8,cc.color(86,49,68),gold);
+                root.addChild(node);
+            }
+            function label(x,y,size,text,color,maxWidth) {
+                var line = NumUnit.initLabel(x,y,root,size,text,color);
+                if (maxWidth && line.width > maxWidth) line.setScaleX(maxWidth/line.width);
+                return line;
+            }
+            function close() {
+                self._betPopup = null;
+                self._updateBetPopup = null;
+                root.removeFromParent(true);
+            }
+            function sideCard(index,x,y,wide,title,click) {
+                var color = tournamentTeamColors[index];
+                var frame = plate(x,y,wide,65,10,tournamentColor(color.base),tournamentColor(color.metal,174));
+                if (click) {
+                    var hit = NumUnit.initButtonUI(UiRes.button_small_up,UiRes.button_small_down,click,root);
+                    hit.setPosition(x,y);
+                    hit.setScaleX(wide/hit.width);
+                    hit.setScaleY(65/hit.height);
+                    hit.setOpacity(0);
+                    root.addChild(hit);
+                }
+                label(x,y+12,17,title,tournamentColor(color.ink),wide-18);
+                var rate = label(x,y-13,16,"",ink);
+                return {rate:rate,frame:frame,x:x,y:y,width:wide};
+            }
+
+            plate(cx,cy-2,width+8,height+7,15,cc.color(8,8,16,212),clear);
+            plate(cx,cy,width,height,14,cc.color(31,22,41,251),cc.color(183,129,149));
+            plate(cx,cy,width-8,height-8,11,clear,cc.color(110,77,113));
+            plate(cx,top-28,width-32,37,8,cc.color(51,30,52),cc.color(148,92,109));
+            label(cx,top-27,24,ticket ? "Phiếu dự đoán" : placing ? "Đặt Xu Cược" : "Kết quả cược",gold);
+            divider(top-51);
+
+            if (empty) {
+                label(cx,cy-3,17,"Cặp này chưa có lượt đặt xu.",ink);
+                this.roomLink(root,cx,bottom+28,"Đóng",close);
+                return;
+            }
+            if (ticket) {
+                var team = tournamentTeamColors[ticket.side];
+                plate(cx,top-79,width-54,34,8,tournamentColor(team.base),tournamentColor(team.metal));
+                label(cx,top-79,17,names[ticket.side],tournamentColor(team.ink),width-80);
+                var metrics = ["Đã đặt","Nhận về","Số dư"].map(function(text,index) {
+                    var x = cx + (index-1)*(width-52)/3;
+                    plate(x,cy-14,(width-76)/3,65,8,cc.color(22,18,33),cc.color(105,74,104));
+                    label(x,cy,13,text,muted);
+                    return label(x,cy-24,21,"",index===1 ? gold : ink);
+                });
+                var status = label(cx,bottom+52,13,"",muted);
+                this.roomLink(root,cx,bottom+25,"Đóng",close);
+                this._updateBetPopup = function(updated) {
+                    if (!updated.own) return;
+                    metrics[0].setString(self.betNumber(updated.own.amount)+" xu");
+                    metrics[1].setString(updated.own.payout === null ? "—" : self.betNumber(updated.own.payout)+" xu");
+                    metrics[2].setString(self.betNumber(updated.balance)+" xu");
+                    status.setString(updated.own.refunded ? "Đã hoàn xu" :
+                        updated.own.payout === null ? self.betStatus(updated.status) :
+                        updated.own.payout > 0 ? "Đã cộng vào số dư" : "Dự đoán chưa đúng");
+                };
+                this._updateBetPopup(market);
+                return;
+            }
+
+            var offset = (width-36)/4, cardWidth = (width-68)/2;
+            if (!placing) {
+                var winner = this._activeMatch.winner;
+                label(cx,top-74,15,winner >= 0 ? names[winner] + " thắng cặp" : "Tỷ lệ khi khóa cược",muted,width-54);
+                var cards = names.map(function(name,index) {
+                    return sideCard(index,cx+(index?1:-1)*offset,cy-5,cardWidth,name);
+                });
+                var resultBar = new cc.DrawNode();
+                root.addChild(resultBar);
+                this.roomLink(root,cx,bottom+30,"Đóng",close);
+                this._updateBetPopup = function(updated) {
+                    self.drawBetShareBar(resultBar,cx,cy-57,width-52,10,updated);
+                    cards.forEach(function(card,index) {
+                        card.rate.setString(self.betShareText(updated,index));
+                    });
+                };
+                this._updateBetPopup(market);
+                return;
+            }
+
+            var side = -1;
+            var balance = label(cx,top-75,16,"",muted);
+            var selections = names.map(function(name,index) {
+                return sideCard(index,cx+(index?1:-1)*offset,top-130,cardWidth,name,function() {
+                    if (!self._market.canBet || self._placingBet) return;
+                    side = index;
+                    self._updateBetPopup(self._market);
+                });
+            });
+            var pickBar = new cc.DrawNode();
+            root.addChild(pickBar);
+            var inputY = top-207;
+            label(cx-119,inputY,17,"Số xu đặt",ink);
+            plate(cx+29,inputY,174,34,7,cc.color(16,14,28),cc.color(124,86,113));
+            var input = new cc.EditBox(cc.size(156,32),new cc.Scale9Sprite());
+            input.setPosition(cx+29,inputY);
+            input.setPlaceHolder("Nhập số xu");
+            input.setMaxLength(7);
+            if (cc.EDITBOX_INPUT_MODE_NUMERIC !== undefined) input.setInputMode(cc.EDITBOX_INPUT_MODE_NUMERIC);
+            root.addChild(input,2);
+            var presets = [50,100,250,500];
+            presets.forEach(function(amount,index){
+                var x = cx+(index-1.5)*75, y = top-239;
+                var hit = NumUnit.initButtonUI(UiRes.button_small_up,UiRes.button_small_down,function(){
+                    if (!self._market.canBet || self._placingBet) return;
+                    input.setString(String(amount));
+                    self._updateBetPopup(self._market);
+                },root);
+                hit.setPosition(x,y);
+                hit.setScale(.48);
+                hit.setOpacity(0);
+                root.addChild(hit);
+                plate(x,y,60,26,6,cc.color(49,33,55),cc.color(134,92,113));
+                label(x,y,14,String(amount),gold);
+            });
+            var message = label(cx,top-273,15,"",muted);
+            this.roomLink(root,cx-93,bottom+27,"Đóng",close);
+            var confirm = button(root,cx+93,bottom+27,"Đặt xu",function(){
+                var value = input.getString().trim(), amount = Number(value);
+                if (!self._market.canBet || self._placingBet) return;
+                if (side < 0 || !/^\d+$/.test(value) || amount < 1 || amount > self._market.balance) {
+                    self._updateBetPopup(self._market,"Chọn một bên và nhập số xu trong số dư của bạn.");
+                    return;
+                }
+                self._placingBet = true;
+                self._updateBetPopup(self._market);
+                self.requestMarket("place",{side:side,amount:amount});
+                self.scheduleOnce(function(){
+                    if (!self._placingBet) return;
+                    self._placingBet = false;
+                    if (self._updateBetPopup) self._updateBetPopup(self._market,"Chưa nhận phản hồi. Hãy thử lại.");
+                },6);
+            },22);
+            confirm.setScale(.70);
+            this._updateBetPopup = function(updated,error) {
+                balance.setString("Số dư  ·  " + self.betNumber(updated.balance)+" xu");
+                confirm.setEnabled(updated.canBet && !self._placingBet);
+                self.drawBetShareBar(pickBar,cx,top-177,width-52,10,updated);
+                selections.forEach(function(card,index){
+                    var palette = tournamentTeamColors[index], selected = side===index;
+                    card.frame.clear();
+                    bracketPlate(card.frame,card.x,card.y,card.width,65,10,tournamentColor(palette.base),
+                        selected ? gold : tournamentColor(palette.metal,174));
+                    if (selected) bracketPlate(card.frame,card.x,card.y,card.width-6,59,8,clear,tournamentColor(palette.metal));
+                    card.rate.setString(self.betShareText(updated,index));
+                });
+                var amount = Number(input.getString());
+                var hint = "Tỷ lệ thay đổi cho tới khi khóa cược.";
+                if (side >= 0 && amount > 0 && amount <= updated.balance && updated.totals[1-side] > 0) {
+                    var pool = updated.totals[0] + updated.totals[1];
+                    var estimate = Math.floor(amount*(pool+amount)/(updated.totals[side]+amount));
+                    hint = "Nếu thắng, dự kiến nhận " + self.betNumber(estimate) + " xu cả gốc.";
+                }
+                message.setString(error || (self._placingBet ? "Đang gửi phiếu…" : updated.canBet ? hint : self.betStatus(updated.status)));
+            };
+            if (typeof input.setDelegate === "function") input.setDelegate({
+                editBoxTextChanged:function(){self._updateBetPopup(self._market);}
+            });
+            this._updateBetPopup(market);
+        },
+
+        renderGameDraft: function (layer, game, cx, top, panelWidth) {
+            var self = this, draft = game.draft || game.recoveredLineup;
+            if (!draft) {
+                var text = game.walkover ? (game.reason || "Ván này chưa có cấm chọn.") :
+                    (game.lineupRequest ? "Đang đọc đội hình…" : "Không tìm được đội hình đã đấu.");
+                NumUnit.initLabel(cx, top - 35, layer, 17, text, cc.color(211, 199, 182));
+                return;
+            }
+            var width = (panelWidth - 48) / 2;
+            var rowStep = (width - 34) / 5;
+            var size = Math.min(54, rowStep - 10);
+            var height = Math.min(236, top - 145);
+            [0, 1].forEach(function (side) {
+                var x = cx + (side ? 1 : -1) * (width / 2 + 9);
+                var palette = tournamentTeamColors[side], ink = tournamentColor(palette.ink);
+                drawDetailTeam(layer,x,top,width,height,palette);
+                NumUnit.initLabel(x, top - height * .10, layer, 16, "Tướng chọn", ink);
+                var picksY = top - height * .38;
+                var picks = draft.picks[side];
+                if (!picks.length) NumUnit.initLabel(x, picksY, layer, 14, "Chưa chọn tướng", ink);
+                picks.forEach(function (id, index) {
+                    var quality = recordedQuality(game, side, index);
+                    var px = x + (index - (picks.length - 1) / 2) * rowStep;
+                    if (!quality || quality > 18) self.drawPanel(layer, px, picksY, size + 6, size + 6,
+                        cc.color(15, 14, 24), cc.color(131, 121, 139));
+                    heroIcon(layer, px, picksY, id, quality && quality <= 18 ? quality : null, size);
+                });
+                NumUnit.initLabel(x, top - height * .65, layer, 15, "Tướng cấm", ink);
+                if (!draft.bans) {
+                    NumUnit.initLabel(x, top - height * .79, layer, 14, "Ván cũ chưa lưu tướng cấm", ink);
+                    return;
+                }
+                var bans = draft.bans.filter(function (ban) { return ban.side === side; });
+                if (!bans.length) NumUnit.initLabel(x, top - height * .79, layer, 14, "Chưa cấm tướng", ink);
+                bans.forEach(function (ban, index) {
+                    var px = x + (index - (bans.length - 1) / 2) * rowStep;
+                    var y = top - height * .83, iconSize = Math.min(37, size);
+                    var holder = new cc.DrawNode();
+                    bracketPlate(holder,px,y,iconSize+6,iconSize+6,6,cc.color(16,13,24),tournamentColor(palette.metal,175));
+                    layer.addChild(holder);
+                    heroIcon(layer, px, y, ban.heroId, null, iconSize);
+                });
+            });
+        },
+
+        loadGameLineup: function (game, inRefereeRoom) {
+            if (game.walkover || game.recoveredLineup || game.lineupRequest || game.lineupFailed) return;
+            if (game.draft && game.draft.picks.every(function (team, side) {
+                return team.every(function (_id, index) { return !!recordedQuality(game, side, index); });
+            })) return;
+
+            var self = this, match = this._activeMatch;
+            var request = game.lineupRequest = ++nextLineupRequest;
+            this.scheduleOnce(function () {
+                if (game.lineupRequest !== request) return;
+                game.lineupRequest = null;
+                game.lineupFailed = true;
+                if (self._activeMatch === match) self.updateLineupView(game, inRefereeRoom);
+            }, 12);
+            Netty.shared().sendPackage("TournamentReplay", [match.id, game.game, {lineupRequest:request}]);
+        },
+
+        showPastLineup: function (game, lineup) {
+            try {
+                if (lineup.unavailable) throw new Error("Missing recorded lineup");
+                var bm = lineup.bm || getVideoBattleRecData(lineup.fight_data).bm;
+                var model = BattleModle.getModleFromString(bm.split(","));
+                var teams = [model.attackGroup, model.defenceGroup];
+                game.recoveredLineup = {
+                    picks: teams.map(function (team) { return team.map(function (unit) { return unit.hero.quality.hero_id; }); }),
+                    qualities: teams.map(function (team) { return team.map(function (unit) { return unit.hero.quality.quality; }); })
+                };
+            } catch (error) {
+                game.lineupFailed = true;
+            }
+            this.updateLineupView(game, this._mode === "room");
+        },
+
+        updateLineupView: function (game, inRefereeRoom) {
+            if (inRefereeRoom) {
+                if (this._mode === "room" && this._room.observer && this._room.draft) this.renderRoom();
+            } else if (this._mode === "detail" && this._selectedGame === game.game) {
+                this.renderDetail();
+            }
         },
 
         requestRoom: function (action, payload) {
@@ -4263,11 +5233,115 @@ var Cross3v3View = BaseLayer.extend({
             Netty.shared().sendPackage("TournamentRoom", [this._activeMatch.id, action, payload || {}]);
         },
 
-        draftCaption: function (room) {
-            var turn = room.draft.turn;
-            var seconds = Math.max(0, Math.ceil((room.draft.deadline - room.serverTime) / 1000));
-            return (turn[1] ? "Đỏ" : "Xanh") + " · " + (turn[0] === "ban" ? "Cấm " : "Chọn ") +
-                turn[2] + " tướng · " + seconds + "s";
+        roomLink: function (layer, x, y, text, action) {
+            var btn = NumUnit.initButtonUI(UiRes.button_small_up, UiRes.button_small_down, action, this);
+            btn.setPosition(x,y);
+            btn.setScale(.86);
+            btn.setOpacity(0);
+            layer.addChild(btn);
+            this.drawPanel(layer, x, y, 120, 30, cc.color(53, 34, 48, 235), cc.color(196, 140, 109));
+            NumUnit.initLabel(x, y, layer, 15, text, cc.color(250, 214, 163));
+        },
+
+        updateDraftClock: function (room) {
+            var seconds = tournamentSeconds(room.draft.deadline, room.serverTime);
+            this._draftTimerLabel.setString(tournamentClock(seconds));
+            this._draftTimerLabel.setColor(seconds < 10 ? cc.color(255, 110, 111) : cc.color(255, 222, 164));
+        },
+
+        updateFaceoffClock: function (room) {
+            if (!this._faceoffClock) return;
+            var seconds = tournamentSeconds(room.deadline || this._faceoffStarting, room.serverTime);
+            this._faceoffClock.setString(tournamentClock(seconds));
+            this._faceoffClock.setColor(seconds < 10 ? cc.color(255, 121, 120) : cc.color(255, 223, 158));
+        },
+
+        renderFaceoff: function (layer, room, cx, top) {
+            var self = this;
+            var width = Math.min(300, (WINSIZE.width - 300) / 2);
+            var cardY = top - 189, height = Math.min(285, top - 265);
+            var startIn = !room.match.roundOpened && room.match.scheduledAt > room.serverTime ? room.match.scheduledAt : null;
+            this._faceoffClock = null;
+            this._faceoffStarting = startIn;
+            NumUnit.initLabelYellow(cx, top - 24, layer, 24, room.phase === "between" ? "CHỜ VÁN TIẾP THEO" : "PHÒNG CHỜ THI ĐẤU");
+            NumUnit.initLabel(cx, top - 51, layer, 15, roundNames[room.match.round - 1] + "  ·  BO" +
+                room.match.bestOf + "  ·  Ván " + (room.games.length + 1), cc.color(235, 201, 165));
+            room.match.slots.forEach(function (slot, side) {
+                var player = slot.player, profile = room.profiles && room.profiles[side];
+                var x = cx + (side ? 1 : -1) * (width / 2 + 96);
+                var ink = side ? cc.color(255, 171, 161) : cc.color(155, 211, 255);
+                var fill = side ? cc.color(66, 33, 48, 231) : cc.color(28, 45, 73, 231);
+                var edge = side ? cc.color(192, 99, 113) : cc.color(93, 151, 208);
+                var portraitY = cardY + height * .15;
+                var portraitSize = Math.min(110, height * .4);
+                self.drawPanel(layer, x, cardY, width, height, fill, edge);
+                var name = player.name.length > 22 ? player.name.slice(0,21) + "…" : player.name;
+                NumUnit.initLabel(x,cardY+height*.414,layer,21,name,ink);
+                self.drawPanel(layer, x, portraitY, portraitSize + 14, portraitSize + 14, cc.color(23, 18, 34), edge);
+                self.drawPanel(layer, x, portraitY, portraitSize + 7, portraitSize + 7, cc.color(0,0,0,0), ink);
+                var sprite = profile && profile.icon ? gamePlayer.getIcon(profile.icon) : null;
+                if (sprite && (sprite.charAt(0) !== "#" || cc.spriteFrameCache.getSpriteFrame(sprite.slice(1)))) {
+                    var portrait = NumUnit.initImage(x, portraitY, sprite, layer);
+                    portrait.setScale(portraitSize / portrait.width);
+                } else NumUnit.initLabel(x, portraitY, layer, 36, player.name.charAt(0).toUpperCase(), ink);
+                NumUnit.initLabel(x,cardY-height*.115,layer,14,"Máy chủ S" + player.serverId,ink);
+                var guild = profile && profile.guildName ? "Bang hội · " + profile.guildName : "Chưa có bang hội";
+                var guildLabel = NumUnit.initLabel(x,cardY-height*.224,layer,16,guild,cc.color(245,225,203));
+                while (guildLabel.width > width-26 && guild.length > 12) {
+                    guild = guild.slice(0,-1);
+                    guildLabel.setString(guild+"…");
+                }
+                var ready = room.ready[side];
+                var readyInk = ready ? cc.color(174, 251, 203) : cc.color(242, 199, 133);
+                var readyY = cardY-height*.38;
+                self.drawPanel(layer, x, readyY, 136, 29, ready ? cc.color(35, 74, 63) : cc.color(53, 36, 48), readyInk);
+                var lamp = new cc.DrawNode();
+                lamp.drawDot(cc.p(x-48,readyY), 5, readyInk);
+                if (ready) lamp.drawDot(cc.p(x-48,readyY), 2, cc.color(236, 255, 231));
+                layer.addChild(lamp);
+                NumUnit.initLabel(x+7, readyY, layer, 15, ready ? "Sẵn sàng" : "Đang chờ", readyInk);
+            });
+            var seal = new cc.DrawNode(), gold = cc.color(232, 172, 109);
+            var sealY = cardY + 46;
+            seal.drawPoly([cc.p(cx-49,sealY),cc.p(cx,sealY-48),cc.p(cx+49,sealY),cc.p(cx,sealY+48)],
+                cc.color(62, 32, 46, 245), 1.3, gold);
+            seal.drawPoly([cc.p(cx-41,sealY),cc.p(cx,sealY-40),cc.p(cx+41,sealY),cc.p(cx,sealY+40)],
+                cc.color(0,0,0,0), .65, cc.color(169, 90, 80));
+            layer.addChild(seal);
+            NumUnit.initLabelYellow(cx, sealY + 1, layer, 34, "VS");
+            NumUnit.initLabelYellow(cx, sealY - 76, layer, 34, room.score.join("–"));
+            var deadline = room.deadlineKind === "ready" && room.deadline || startIn;
+            if (deadline) {
+                var absentSide = room.ready[0] ? 1 : 0;
+                var absent = room.side >= 0 ? (room.side === absentSide ? "Bạn" : "Đối thủ") : room.match.slots[absentSide].player.name;
+                if (absent.length > 14) absent = absent.slice(0,13) + "…";
+                NumUnit.initLabel(cx, sealY - 116, layer, 14, room.deadlineKind === "ready" ? absent + " bị xử thua sau" : "Mở trận sau", cc.color(255, 223, 158));
+                this._faceoffClock = NumUnit.initLabel(cx, sealY - 143, layer, 30, "", cc.color(255, 223, 158));
+                this.updateFaceoffClock(room);
+            } else NumUnit.initLabel(cx, sealY - 117, layer, 14, "Chờ xác nhận sẵn sàng", cc.color(225, 196, 172));
+            if (room.note)
+                NumUnit.initLabel(cx, 148, layer, 15, room.note, cc.color(239, 209, 183));
+            var previous = room.games[room.games.length - 1];
+            var canReady = !startIn && room.side >= 0 && !room.ready[room.side];
+            if (canReady) button(layer, cx, 107, "Sẵn sàng", function () { self.requestRoom("ready"); });
+            if (previous && !previous.walkover) {
+                var watch = function () { self.replay(previous.game); };
+                if (canReady) this.roomLink(layer, cx - 156, 107, "Xem ván " + previous.game, watch);
+                else button(layer, cx, 107, "Xem ván " + previous.game, watch).setScale(.91);
+            }
+        },
+
+        flashDraftTurn: function (room, layer, x, y, width) {
+            var key = room.match.id + ":" + room.games.length + ":" + room.draft.step;
+            if (this._draftNoticeTurn === key) return;
+            this._draftNoticeTurn = key;
+
+            var glow = new cc.DrawNode();
+            bracketPlate(glow,x,y,width+4,38,11,cc.color(0,0,0,0),cc.color(255,225,153));
+            layer.addChild(glow);
+            glow.runAction(cc.sequence(cc.fadeTo(.25, 70), cc.fadeTo(.2, 245), cc.fadeOut(.6),
+                cc.callFunc(function () { glow.removeFromParent(true); })));
+            this._draftTimerLabel.runAction(cc.sequence(cc.ScaleTo.create(.18, 1.12), cc.ScaleTo.create(.25, 1)));
         },
 
         renderRoom: function () {
@@ -4276,105 +5350,111 @@ var Cross3v3View = BaseLayer.extend({
             var scrollPercent = 0;
             if (this._draftScroll && this._draftScroll.getParent()) {
                 var overflow = this._draftScroll.getInnerContainerSize().height - this._draftScroll.height;
-                if (overflow > 0) scrollPercent = 100 * (1 + this._draftScroll.getInnerContainer().getPositionY() / overflow);
+                scrollPercent = draftScrollPercent(this._draftScroll, overflow);
             }
             this._draftScroll = null;
             layer.removeAllChildren();
             var names = room.match.slots.map(function (slot) { return slot.player.name; });
             this._heroTargets = [];
-            this.drawPanel(layer, cx, (WINSIZE.height - 17) / 2, WINSIZE.width - 28, WINSIZE.height - 155,
-                cc.color(24, 18, 34, 247), cc.color(166, 126, 93, 190));
-            if (room.phase === "draft" || room.phase === "packing") {
-                this.drawPanel(layer, cx, top - 20, 79, 42, cc.color(54, 37, 42), cc.color(207, 160, 107));
-                NumUnit.initLabelYellow(cx, top - 20, layer, 25, room.score.join("–"));
-                NumUnit.initLabel(cx, top - 49, layer, 11, "BO" + room.match.bestOf + "  ·  VÁN " +
+            this._draftTimerLabel = null;
+            if (room.phase === "draft") {
+                drawOrnateDraftFrame(layer,cx,(WINSIZE.height-14)/2,WINSIZE.width-10,WINSIZE.height-145);
+            } else this.drawTournamentFrame(layer, cx, (WINSIZE.height - 17) / 2, WINSIZE.width - 28, WINSIZE.height - 155);
+            if (room.observer) NumUnit.initLabelYellow(WINSIZE.width - 110, top + 12, layer, 15, "Trọng tài");
+            if (room.phase === "waiting" || room.phase === "between") {
+                this.renderFaceoff(layer, room, cx, top);
+                return;
+            }
+            if (room.draft) {
+                drawInsetPlate(layer,cx,top-22,119,47,10,cc.color(59,34,44),cc.color(233,179,113),cc.color(150,95,75));
+                NumUnit.initLabelYellow(cx, top - 22, layer, 33, room.score.join("–"));
+                NumUnit.initLabel(cx, top - 55, layer, 13, "BO" + room.match.bestOf + "  ·  VÁN " +
                     (room.games.length + 1), cc.color(214, 183, 151));
             } else this.drawSeries(layer, cx, top, names, room.score);
-            var labels = {waiting:"Phòng chờ", between:"Chờ ván tiếp theo", packing:"Chuẩn bị đội hình", locked:"Đã chốt đủ hai đội", running:"Backend đang xử lý combat", done:"Cặp đấu đã kết thúc", admin:"Chờ admin xử lý"};
-            if (room.observer) NumUnit.initLabelYellow(WINSIZE.width - 110, top + 29, layer, 15, "Trọng tài");
-            if (room.note && room.phase !== "draft") NumUnit.initLabelYellow(cx, 150, layer, 15, room.note);
-            if (room.deadline && room.phase !== "draft" && room.phase !== "packing") {
-                var waitLeft = Math.max(0, Math.ceil((room.deadline - room.serverTime) / 1000));
-                var waitText = {ready:"Bên chưa sẵn sàng sẽ bị xử thua cặp sau ", lock:"Tự xử thua bên chưa khóa đội hình sau ", start:"Ván 1 tự chạy nếu Trọng tài chưa mở sau "}[room.deadlineKind];
-                if (waitText) NumUnit.initLabelYellow(cx, 175, layer, 15, waitText + waitLeft + "s");
+            var statusText = {locked:"Hai đội đã chốt đội hình", running:"Ván đấu đang diễn ra",
+                done:"Cặp đấu đã kết thúc", admin:"Chờ quản trị viên xử lý"}[room.phase];
+            if (statusText) {
+                var statusY = top - 242;
+                this.drawPanel(layer, cx, statusY, Math.min(465, WINSIZE.width - 70), 108,
+                    cc.color(45, 27, 46, 239), cc.color(207, 151, 103));
+                NumUnit.initLabelYellow(cx, statusY + 17, layer, 24, statusText);
+                var sub = room.note;
+                if (room.phase === "locked" && room.deadlineKind === "start") {
+                    var seconds = tournamentSeconds(room.deadline, room.serverTime);
+                    sub = "Ván 1 tự bắt đầu sau " + tournamentClock(seconds);
+                }
+                if (sub) NumUnit.initLabel(cx, statusY - 19, layer, 15, sub, cc.color(243, 208, 178));
             }
-            if (room.phase !== "draft" && !room.draft) NumUnit.initLabelYellow(cx, top - 35, layer, 18, labels[room.phase] || "");
-            if (room.phase === "waiting" || room.phase === "between") {
-                NumUnit.initLabelYellow(cx, top - 67, layer, 18, "Xanh: " + (room.ready[0] ? "Sẵn sàng" : "Đang chờ") +
-                    "     Đỏ: " + (room.ready[1] ? "Sẵn sàng" : "Đang chờ"));
-                if (room.side >= 0 && !room.ready[room.side])
-                    button(layer, cx, top - 112, "Sẵn sàng", function () { self.requestRoom("ready"); });
-            }
-            if (room.canStart) button(layer, cx, 120, "Mở combat ván 1", function () { self.requestRoom("start"); });
+            if (room.canStart) button(layer, cx, 107, "Bắt đầu ván 1", function () { self.requestRoom("start"); }, 18);
 
             if (room.draft) {
-                function heroIcon(parent, x, y, id, quality, size, dimmed) {
-                    size = size || 36;
-                    var icon = Hero.getIconByHeroIdNQuality(id, quality || 1);
-                    if (!icon) return;
-                    var face = NumUnit.initImage(x, y, "#head_" + icon + ".jpg", parent);
-                    face.setScale(size / face.width);
-                    face.setAnchorPoint(cc.p(.5, .5));
-                    face.setPosition(x, y);
-                    if (dimmed) face.setColor(cc.color(113, 107, 125));
-                    if (quality) {
-                        var frame = NumUnit.initImage(x, y, "#head_quality_" + quality + ".png", parent);
-                        frame.setScale((size + 2) / frame.width);
-                    frame.setAnchorPoint(cc.p(.5, .5));
-                    frame.setPosition(x, y);
-                        if (dimmed) frame.setOpacity(165);
-                    }
-                }
+                var drafting = room.phase === "draft";
+                var refereeDraft = room.observer && drafting;
                 [0, 1].forEach(function (side) {
                     var middle = Math.min(216, WINSIZE.width * .23);
-                    var width = Math.min(410, (WINSIZE.width - middle - 52) / 2);
+                    var width = Math.min(410, (WINSIZE.width - middle - 52) / 2) - (drafting ? 22 : 0);
                     var x = cx + (side ? 1 : -1) * (width / 2 + middle / 2 + 8);
                     var team = room.draft.picks[side];
-                    var ink = side ? cc.color(226, 134, 128) : cc.color(132, 183, 234);
-                    var draft = room.phase === "draft" || room.phase === "packing";
-                    var offset = draft ? 0 : 14;
-                    self.drawPanel(layer, x, top - 54 - offset, width, 110,
-                        side ? cc.color(61, 36, 48) : cc.color(28, 43, 68),
-                        side ? cc.color(145, 87, 93) : cc.color(77, 111, 149));
-                    var status = room.phase === "packing" ? (room.locked[side] ? "Đã chốt" : "Đang chuẩn bị") : team.length + "/5";
-                    var caption = (side ? "ĐỎ" : "XANH") + "  ·  " + (draft ? names[side] + "  ·  " : "") + status;
-                    NumUnit.initLabel(x, top - 16 - offset, layer, 17,
+                    var active = drafting && room.draft.turn && room.draft.turn[1] === side;
+                    var palette = (active ? activeDraftColors : tournamentTeamColors)[side];
+                    var ink = tournamentColor(palette.ink);
+                    var board = new cc.DrawNode();
+                    var teamTop = top - (drafting ? 10 : 0);
+                    var ridge = tournamentColor(palette.ridge);
+                    if (drafting) {
+                        bracketPlate(board,x,teamTop-50,width,100,9,
+                            tournamentColor(palette.base,247),tournamentColor(palette.metal));
+                    } else drawTeamFrame(board,x,teamTop+1,width,110,palette);
+                    var railY = teamTop - 28;
+                    board.drawSegment(cc.p(x-width/2+21,railY),cc.p(x+width/2-21,railY),.48,ridge);
+                    layer.addChild(board);
+                    var status = room.locked[side] ? "Đã chốt" : room.phase === "packing" ? "Đang chuẩn bị" : team.length + "/5";
+                    var caption = names[side] + "  ·  " + status;
+                    NumUnit.initLabel(x, teamTop - 15, layer, 17,
                         caption.length > 32 ? caption.slice(0, 31) + "…" : caption, ink);
                     var stride = (width - 42) / 5;
                     var size = Math.min(58, stride - 8);
-                    var slotY = top - 65 - offset;
+                    var slotY = teamTop - (drafting ? 64 : 65);
+                    var qualities = room.draft.qualities && room.draft.qualities[side];
                     for (var slot = 0; slot < 5; slot++) {
                         var px = x + (slot - 2) * stride;
-                        if (team[slot]) {
-                            var qualities = room.draft.qualities;
-                            var quality = qualities && qualities[side] && qualities[side][slot];
-                            heroIcon(layer, px, slotY, team[slot], quality, size);
-                        } else {
-                            var slotArt = NumUnit.initImage(px, slotY, UiRes.kuang_ninja, layer);
-                            slotArt.setAnchorPoint(cc.p(.5, .5));
-                            slotArt.setPosition(px, slotY);
-                            slotArt.setScaleX((size + 2) / slotArt.width);
-                            slotArt.setScaleY((size + 2) / slotArt.height);
-                        }
+                        drawDraftLineupSlot(layer,px,slotY,size,team[slot],qualities && qualities[slot]);
                     }
                     var bans = room.draft.bans.filter(function (entry) { return entry.side === side; });
-                    var banY = top - (side ? 102 : 76);
-                    var left = cx - middle / 2 + 6;
-                    self.drawPanel(layer, cx, banY, middle - 10, 23,
-                        side ? cc.color(58, 36, 47) : cc.color(29, 43, 65), ink);
-                    NumUnit.initLabel(left + 29, banY, layer, 10,
-                        (side ? "Đỏ " : "Xanh ") + bans.length + "/5", ink);
-                    var banStep = (middle - 66) / 5;
+                    var banY = top - (refereeDraft ? 132 : side ? 112 : 83);
+                    var banWidth = refereeDraft ? Math.min(width, 330) : middle - 10;
+                    var banX = refereeDraft ? x : cx;
+                    var left = banX - banWidth / 2;
+                    var labelWidth = refereeDraft ? 74 : 70;
+                    drawInsetPlate(layer,banX,banY,banWidth,refereeDraft ? 31 : 25,6,
+                        tournamentColor(palette.base),tournamentColor(palette.metal),tournamentColor(palette.ridge));
+                    NumUnit.initLabel(left + labelWidth / 2, banY, layer, 13, "Cấm " + bans.length + "/5", ink);
+                    var banStep = (banWidth - labelWidth - 6) / 5;
                     bans.forEach(function (entry, i) {
-                        heroIcon(layer, left + 57 + (i + .5) * banStep, banY, entry.heroId, null,
-                            Math.min(18, banStep - 3), true);
+                        heroIcon(layer, left + labelWidth + (i + .5) * banStep, banY, entry.heroId, null,
+                            Math.min(refereeDraft ? 25 : 21, banStep - 3), !refereeDraft);
                     });
                 });
                 var turn = room.draft.turn;
                 if (turn) {
-                    self.drawPanel(layer, cx, top - 133, Math.min(320, WINSIZE.width * .44), 24,
-                        cc.color(51, 36, 53), cc.color(158, 112, 92));
-                    self._draftTimerLabel = NumUnit.initLabel(cx, top - 133, layer, 15, self.draftCaption(room), cc.color(249, 208, 151));
+                    var ownTurn = room.side === turn[1];
+                    var turnY = top - (refereeDraft ? 107 : 147);
+                    var turnWidth = refereeDraft ? Math.min(207, WINSIZE.width * .23 - 8) :
+                        Math.min(414, WINSIZE.width * .47);
+                    var turnPalette = activeDraftColors[turn[1]];
+                    drawInsetPlate(layer,cx,turnY,turnWidth,refereeDraft ? 55 : 34,9,
+                        ownTurn ? cc.color(81,43,44) : tournamentColor(turnPalette.base),
+                        ownTurn ? cc.color(249,193,109) : tournamentColor(turnPalette.metal),
+                        ownTurn ? cc.color(139,84,70) : tournamentColor(turnPalette.ridge));
+                    var who = room.side >= 0 ? (ownTurn ? "Đến lượt bạn" : "Lượt đối thủ") : names[turn[1]];
+                    if (refereeDraft && who.length > 13) who = who.slice(0,12) + "…";
+                    var caption = who + " · " + (turn[0] === "ban" ? "Cấm " : "Chọn ") + turn[2] + " tướng";
+                    NumUnit.initLabel(refereeDraft ? cx : cx - 35, turnY + (refereeDraft ? 14 : 0), layer,
+                        refereeDraft ? 15 : 17, caption, cc.color(255, 224, 174));
+                    self._draftTimerLabel = NumUnit.initLabel(refereeDraft ? cx : cx + turnWidth / 2 - 44,
+                        turnY - (refereeDraft ? 10 : 0), layer, 24, "", cc.color(255, 222, 164));
+                    self.updateDraftClock(room);
+                    if (ownTurn) self.flashDraftTurn(room, layer, cx, turnY, turnWidth);
                     if (room.side >= 0) {
                         var inventory = this._inventory.filter(function (hero) { return !self._filter || hero.position === self._filter; });
                         inventory.sort(function (a, b) {
@@ -4383,43 +5463,48 @@ var Cross3v3View = BaseLayer.extend({
                         var canChoose = room.side === turn[1];
                         var filterNames = ["Tất cả", "Hàng trước", "Hàng giữa", "Hàng sau"];
                         var filterWidth = Math.min(125, WINSIZE.width * .16);
-                        var width = Math.min(710, WINSIZE.width - filterWidth - 83), bottom = 109;
-                        var height = Math.max(54, top - 155 - bottom);
+                        var width = Math.min(710, WINSIZE.width - filterWidth - 83);
+                        var gridTop = top - 174, maxHeight = Math.max(54, gridTop - 109);
+                        var gap = Math.min(119, (width - 25) / 5);
+                        var tileSize = Math.min(91, gap - 14, maxHeight - 34);
+                        var rowHeight = tileSize + 30, padding = 12;
+                        var rows = Math.ceil(inventory.length / 5);
+                        var visibleRows = Math.max(1, Math.floor((maxHeight - 4) / rowHeight));
+                        var height = visibleRows * rowHeight + 4;
+                        var bottom = gridTop - height;
+                        var innerHeight = rows > visibleRows ? rows * rowHeight + padding + 4 : height;
                         var left = cx - (width + filterWidth + 18) / 2;
                         var filterX = left + width + 18 + filterWidth / 2;
                         var filterGap = Math.min(37, height / 4);
                         filterNames.forEach(function (name, index) {
                             var y = bottom + height - (index + .5) * filterGap;
                             var active = self._filter === index;
-                            self.drawPanel(layer, filterX, y, filterWidth, filterGap - 5,
-                                active ? cc.color(104, 69, 65) : cc.color(43, 35, 55),
-                                active ? cc.color(227, 177, 115) : cc.color(117, 92, 103));
+                            drawInsetPlate(layer,filterX,y,filterWidth,filterGap-5,7,
+                                active ? cc.color(90,49,49) : cc.color(42,30,47),
+                                active ? cc.color(233,178,113) : cc.color(126,90,106),
+                                active ? cc.color(166,102,81) : cc.color(89,67,91));
                             NumUnit.initLabel(filterX, y, layer, 13, name, cc.color(242, 224, 204));
                             self._heroTargets.push({filter:index,x:filterX,y:y,width:filterWidth,size:filterGap-5});
                         });
-                        self.drawPanel(layer, left + width / 2, bottom + height / 2, width + 10, height + 8,
-                            cc.color(31, 40, 60), cc.color(113, 99, 107));
+                        drawInsetPlate(layer,left+width/2,bottom+height/2,width+10,height+8,13,
+                            cc.color(27,34,54),cc.color(125,101,134),cc.color(65,65,92));
                         var scroll = ccui.ScrollView.create();
                         scroll.setDirection(ccui.ScrollView.DIR_VERTICAL);
                         scroll.setTouchEnabled(true);
                         scroll.setAnchorPoint(cc.p(0, 0));
                         scroll.setSize(cc.size(width, height));
                         scroll.setPosition(left, bottom);
-                        var gap = Math.min(119, width / 5);
-                        var tileSize = Math.min(91, gap - 14);
-                        var rowHeight = tileSize + 26;
-                        var innerHeight = Math.max(height, Math.ceil(inventory.length / 5) * rowHeight + 9);
+                        scroll.setBounceEnabled(false);
                         scroll.setInnerContainerSize(cc.size(width, innerHeight));
                         layer.addChild(scroll);
                         self._draftScroll = scroll;
                         inventory.forEach(function (hero, index) {
-                            var x = width / 2 + (index % 5 - 2) * gap;
-                            var y = innerHeight - 7 - tileSize / 2 - Math.floor(index / 5) * rowHeight;
+                            var x = (width - 16) / 2 + (index % 5 - 2) * gap;
+                            var y = innerHeight - padding - tileSize / 2 - Math.floor(index / 5) * rowHeight;
                             var selected = self._selectedHeroes.indexOf(hero.id) >= 0;
                             var ban = room.draft.bans.filter(function (item) { return item.heroId === hero.id; })[0];
                             var used = room.draft.used.indexOf(hero.id) >= 0;
-                            var picked = room.draft.picks[0].indexOf(hero.id) >= 0 ? "XANH" :
-                                room.draft.picks[1].indexOf(hero.id) >= 0 ? "ĐỎ" : "";
+                            var picked = room.draft.picks[0].indexOf(hero.id) >= 0 || room.draft.picks[1].indexOf(hero.id) >= 0;
                             var icon = Hero.getIconByHeroIdNQuality(hero.id, hero.quality);
                             if (!icon) return;
                             if (canChoose && room.draft.available.indexOf(hero.id) >= 0) {
@@ -4445,35 +5530,104 @@ var Cross3v3View = BaseLayer.extend({
                             }
                             NumUnit.initLabelYellow(x - tileSize * .31, y - tileSize * .34, scroll, 11, String(hero.level));
                             var title = hero.name || (Config.hero[hero.id] && Config.hero[hero.id].name) || "";
-                            NumUnit.initLabel(x, y - tileSize / 2 - 8, scroll, 11,
-                                title.length > 13 ? title.slice(0, 12) + "…" : title, cc.color(231, 220, 216));
+                            NumUnit.initLabel(x, y - tileSize / 2 - 13, scroll, 11,
+                                title.length > 13 ? title.slice(0, 12) + "…" : title,
+                                selected ? cc.color(255, 225, 153) : cc.color(231, 220, 216));
                             if (ban) {
                                 var badge = NumUnit.initImage(x, y + tileSize / 3, "res/luan_vo/tean_ban" + (ban.side + 1) + ".png", scroll);
                                 badge.setScale(tileSize * .88 / badge.width);
-                            } else if (used || picked || selected) {
-                                NumUnit.initLabelYellow(x, y + tileSize / 4, scroll, 16, used ? "印" : picked || "✓");
+                            } else if (used || picked) {
+                                NumUnit.initLabelYellow(x, y + tileSize / 4, scroll, 15, used ? "印" : "Đã chọn");
+                            } else if (selected) {
+                                drawDraftSelection(scroll, x, y, tileSize);
                             }
                         });
-                        scroll.jumpToPercentVertical(Math.max(0, Math.min(100, scrollPercent)));
+                        scroll.jumpToPercentVertical(scrollPercent);
+                        if (innerHeight > height) {
+                            drawDraftScrollBar(layer, scroll, left + width - 11, bottom, height, innerHeight - height);
+                            NumUnit.initLabel(filterX, bottom + 17, layer, 12, "Kéo để xem thêm", cc.color(208, 184, 163));
+                        }
                         if (canChoose && turn[0] === "ban" && room.draft.available.length === 0)
-                            button(layer, cx, 80, "Bỏ qua cấm", function () {
+                            button(layer, cx, 85, "Bỏ qua cấm", function () {
                                 self.requestRoom("choose", {step: room.draft.step, ids: []});
-                            }).setScale(.85);
+                            }).setScale(.75);
                         else if (canChoose && this._selectedHeroes.length === turn[2])
-                            button(layer, cx, 80, "Xác nhận", function () {
+                            button(layer, cx, 85, "Xác nhận", function () {
                                 self.requestRoom("choose", {step: room.draft.step, ids: self._selectedHeroes});
-                            }).setScale(.85);
+                            }).setScale(.75);
                     }
                 }
             }
+            var previous = room.games[room.games.length - 1];
+            var replayGame = previous && !previous.walkover ? previous.game : null;
             if (room.phase === "packing" && room.draft) this.renderPreparation(layer, cx, top);
-            if (room.phase !== "draft" && room.games.length && !room.games[room.games.length - 1].walkover)
-                button(layer, cx + 150, 70, "Xem ván " + room.games.length, function () { self.replay(room.games.length); }).setScale(.85);
+            else if (room.phase !== "draft" && replayGame) {
+                var replayAction = function () { self.replay(replayGame); };
+                if (room.canStart) this.roomLink(layer, cx - 157, 107, "Xem ván " + replayGame, replayAction);
+                else button(layer, cx, 107, "Xem ván " + replayGame, replayAction).setScale(.91);
+            }
+            if (room.observer && room.draft && (room.phase === "draft" || room.phase === "packing") &&
+                room.match.bestOf > 1 && room.games.length)
+                this.renderRefereeHistory(layer, room, cx, top);
         },
 
-        preparationCaption: function (room) {
-            var seconds = room.deadline ? Math.max(0, Math.ceil((room.deadline - room.serverTime) / 1000)) : null;
-            return "CHUẨN BỊ ĐỘI HÌNH" + (seconds === null ? "" : "  ·  " + seconds + " giây");
+        renderRefereeHistory: function (layer, room, cx, top) {
+            var self = this;
+            var headerY = top - 183;
+            var bottom = room.phase === "packing" ? 168 : 108;
+            var rowHeight = Math.min(60, (headerY - bottom - 22) / room.games.length);
+            var portraitSize = Math.min(45, rowHeight - 9);
+            var width = Math.min(900, WINSIZE.width - 78);
+            var sideWidth = (width - 102) / 2;
+            var step = Math.min(64, (sideWidth - 22) / 5);
+            var palette = [
+                {text: cc.color(154, 198, 244), fill: cc.color(26, 40, 61), border: cc.color(69, 107, 156)},
+                {text: cc.color(236, 156, 149), fill: cc.color(55, 32, 47), border: cc.color(146, 85, 94)}
+            ];
+            if (portraitSize < 16) {
+                bottom = 108;
+                rowHeight = Math.min(60, (headerY - bottom - 22) / room.games.length);
+                portraitSize = Math.min(45, rowHeight - 9);
+            }
+            NumUnit.initLabelYellow(cx, headerY, layer, 18, "TƯỚNG ĐÃ CHỌN Ở CÁC VÁN TRƯỚC");
+            room.games.forEach(function (saved, index) {
+                var game = self._refereeHistory[saved.game];
+                if (!game) {
+                    game = self._refereeHistory[saved.game] = {game:saved.game, walkover:saved.walkover};
+                }
+                game.draft = saved.draft;
+                self.loadGameLineup(game, true);
+                var draft = game.draft || game.recoveredLineup;
+                var y = headerY - 22 - rowHeight * (index + .5);
+                self.drawPanel(layer, cx, y, 78, Math.min(27, rowHeight - 4),
+                    cc.color(53, 38, 50), cc.color(158, 112, 92));
+                NumUnit.initLabelYellow(cx, y, layer, 14, "Ván " + saved.game);
+                [0, 1].forEach(function (side) {
+                    var colors = palette[side];
+                    var x = cx + (side ? 1 : -1) * (sideWidth / 2 + 46);
+                    self.drawPanel(layer, x, y, sideWidth, rowHeight - 4, colors.fill, colors.border);
+                    var team = draft && draft.picks[side];
+                    if (!team || !team.length) {
+                        var status = game.lineupRequest ? "Đang đọc đội hình…" : "Chưa có đội hình";
+                        NumUnit.initLabel(x, y, layer, 13, status, colors.text);
+                        return;
+                    }
+                    team.forEach(function (id, position) {
+                        var quality = recordedQuality(game, side, position);
+                        var px = x + (position - (team.length - 1) / 2) * step;
+                        if (!quality || quality > 18) self.drawPanel(layer, px, y, portraitSize + 4, portraitSize + 4,
+                            cc.color(17, 16, 25), colors.border);
+                        heroIcon(layer, px, y, id, quality && quality <= 18 ? quality : null, portraitSize);
+                    });
+                });
+            });
+        },
+
+        updatePrepClock: function (room) {
+            if (!room.deadline) return;
+            var seconds = tournamentSeconds(room.deadline, room.serverTime);
+            this._prepTimerLabel.setString(tournamentClock(seconds));
+            this._prepTimerLabel.setColor(seconds < 10 ? cc.color(255, 110, 111) : cc.color(255, 222, 164));
         },
 
         renderPreparation: function (layer, cx, top) {
@@ -4481,9 +5635,12 @@ var Cross3v3View = BaseLayer.extend({
             var remaining = room.deadline ? Math.max(0, Math.ceil((room.deadline - room.serverTime) / 1000)) : null;
             var width = Math.min(735, WINSIZE.width - 80);
             this.drawPanel(layer, cx, top - 153, width, 31, cc.color(51, 36, 53), cc.color(158, 112, 92));
-            this._prepTimerLabel = NumUnit.initLabel(cx, top - 153, layer, 16,
-                this.preparationCaption(room), cc.color(249, 208, 151));
-            if (room.side < 0 || room.locked[room.side] || remaining === 0) {
+            NumUnit.initLabel(cx - (room.deadline ? 42 : 0), top - 153, layer, 17, "CHUẨN BỊ ĐỘI HÌNH", cc.color(255, 224, 174));
+            this._prepTimerLabel = NumUnit.initLabel(cx + 94, top - 153, layer, 22, "", cc.color(255, 222, 164));
+            this.updatePrepClock(room);
+            var packing = room.side >= 0 && !room.locked[room.side] && remaining !== 0;
+            var footerY = 104;
+            if (!packing) {
                 if (room.side >= 0 && room.locked[room.side])
                     NumUnit.initLabelYellow(cx, top - 196, layer, 15, "Đã chốt đội hình · Đang chờ");
                 return;
@@ -4492,44 +5649,49 @@ var Cross3v3View = BaseLayer.extend({
             var ids = room.draft.picks[room.side];
             if (ids.indexOf(this._prepHero) < 0) this._prepHero = ids[0];
             var gap = width / 5;
-            var tileY = top - 220;
+            var contentScale = Math.max(.55, Math.min(1, (top - 323) / 187));
+            var tileHeight = 84 * contentScale;
+            var tileY = top - 176 - tileHeight / 2;
             ids.forEach(function (id, index) {
                 var config = Config.hero[id], label = config ? config.name : String(id);
                 var x = cx + (index - (ids.length - 1) / 2) * gap;
                 var active = self._prepHero === id;
-                self.drawPanel(layer, x, tileY, gap - 8, 84,
+                self.drawPanel(layer, x, tileY, gap - 8, tileHeight,
                     active ? cc.color(69, 45, 59) : cc.color(32, 29, 48),
                     active ? cc.color(238, 183, 108) : cc.color(100, 81, 112));
                 var owned = self._inventory.filter(function (hero) { return hero.id === id; })[0];
                 var quality = owned ? owned.quality : 1;
                 var icon = Hero.getIconByHeroIdNQuality(id, quality);
                 if (icon) {
-                    var portrait = NumUnit.initImage(x, tileY + 10, "#head_" + icon + ".jpg", layer);
-                    portrait.setScale(48 / portrait.width);
+                    var portraitY = tileY + 9 * contentScale;
+                    var portrait = NumUnit.initImage(x, portraitY, "#head_" + icon + ".jpg", layer);
+                    portrait.setScale(48 * contentScale / portrait.width);
                     if (owned) {
-                        var frame = NumUnit.initImage(x, tileY + 10, "#head_quality_" + quality + ".png", layer);
-                        frame.setScale(50 / frame.width);
+                        var frame = NumUnit.initImage(x, portraitY, "#head_quality_" + quality + ".png", layer);
+                        frame.setScale(50 * contentScale / frame.width);
                     }
                 }
-                NumUnit.initLabel(x, tileY - 27, layer, 12,
+                NumUnit.initLabel(x, tileY - 27 * contentScale, layer, Math.max(9, 12 * contentScale),
                     label.length > 14 ? label.slice(0, 13) + "…" : label, cc.color(245, 225, 202));
-                self._heroTargets.push({prepId:id, x:x, y:tileY, width:gap-8, size:84});
+                self._heroTargets.push({prepId:id, x:x, y:tileY, width:gap-8, size:tileHeight});
             });
 
             var selected = Config.hero[this._prepHero];
-            var actionY = Math.max(146, top - 323);
-            this.drawPanel(layer, cx, actionY - 5, Math.min(width, 515), 82,
+            var equipmentY = tileY - tileHeight / 2 - 55 * contentScale;
+            var equipmentWidth = Math.min(width, 515);
+            this.drawPanel(layer, cx, equipmentY, equipmentWidth, 80 * contentScale,
                 cc.color(37, 29, 47), cc.color(124, 92, 104));
-            NumUnit.initLabel(cx, actionY + 19, layer, 14, "Trang bị · " +
-                (selected ? selected.name : ""), cc.color(221, 186, 151));
+            NumUnit.initLabel(cx, equipmentY + 23 * contentScale, layer, Math.max(10, 14 * contentScale),
+                "Trang bị · " + (selected ? selected.name : ""), cc.color(221, 186, 151));
             ["Bí Kíp", "Ngọc", "Nhẫn Cụ"].forEach(function (label, index) {
-                button(layer, cx + (index - 1) * 126, actionY - 12, label, function () {
+                button(layer, cx + (index - 1) * Math.min(126, equipmentWidth / 4),
+                    equipmentY - 8 * contentScale, label, function () {
                     self.openPreparationEditor(index);
-                }).setScale(.73);
+                }).setScale(.73 * contentScale);
             });
-            button(layer, cx, actionY - 67, "Chốt đội hình", function () {
+            button(layer, cx, footerY, "Chốt đội hình", function () {
                 if (self.canEditPreparation()) self.requestRoom("lock", {confirmPreparation:true});
-            }).setScale(.93);
+            }, 18).setScale(.93);
         },
 
         canEditPreparation: function () {
@@ -4644,8 +5806,8 @@ var Cross3v3View = BaseLayer.extend({
                 bm.replaydata = replay;
                 bm.result = data.result;
                 bm.resetForReplay();
-                bm._luanVoReturn = {matchId:match.id, fromRoom:this._mode === "room"};
-                var bg = "res/background/bg_1001.jpg";
+                bm._luanVoReplay = true;
+                var bg = luanVoBattleBackground;
                 var resources = Loading.filterRes(NumUnit.prepareLoadingRes([bm]).concat(res_fight, [bg]));
                 function enter(error) {
                     if (finished) return;
@@ -4670,18 +5832,51 @@ var Cross3v3View = BaseLayer.extend({
         }
     });
 
+    var LuanVoReturnScene = MainScene.extend({
+        onEnter: function () {
+            this._super();
+            // ReplayScene.cleanup removes touch listeners before the next scene enters.
+            this.addChild(new LuanVoBracketView(), 9998);
+        }
+    });
+
     var closeArenaReplay = PkVideoEndView.prototype.onClose;
     PkVideoEndView.prototype.onClose = function () {
-        var resume = this._bm && this._bm._luanVoReturn;
-        if (!resume) return closeArenaReplay.apply(this, arguments);
-        if (this._returningToLuanVo) return;
-        this._returningToLuanVo = true;
+        if (!this._bm || !this._bm._luanVoReplay) return closeArenaReplay.apply(this, arguments);
+        if (this._leavingLuanVoReplay) return;
+        this._leavingLuanVoReplay = true;
         Loading.loadRes(res_main, function () {
-            var main = new MainScene();
-            cc.director.runScene(main);
-            main.addChild(new LuanVoBracketView(resume), 9998);
+            cc.director.runScene(new LuanVoReturnScene());
         });
     };
+
+    var repeatArenaReplay = PkVideoEndView.prototype.onAgain;
+    PkVideoEndView.prototype.onAgain = function () {
+        var previous = this._bm;
+        if (!previous || !previous._luanVoReplay) return repeatArenaReplay.apply(this, arguments);
+        if (this._leavingLuanVoReplay) return;
+        var data = previous.replaydata.data;
+        var bm = BattleModle.getModleFromString(data.bm.split(","));
+        bm.atk_name = previous.atk_name;
+        bm.def_name = previous.def_name;
+        bm.atk_lv = previous.atk_lv;
+        bm.def_lv = previous.def_lv;
+        bm.isAttackAvatar = previous.isAttackAvatar;
+        bm.replaydata = new ReplayData(bm);
+        bm.replaydata.data = data;
+        bm.result = data.result;
+        bm.resetForReplay();
+        bm._luanVoReplay = true;
+        var bg = luanVoBattleBackground;
+        var resources = NumUnit.prepareLoadingRes([bm]).concat(res_fight, [bg]);
+        this._leavingLuanVoReplay = true;
+        Loading.loadRes(resources, function () {
+            var scene = new ReplayScene();
+            scene.setReplayData(bg, bm, false);
+            cc.director.runScene(scene);
+        });
+    };
+
 
     CrossBattleChoose.prototype.init_bg = function () {
         var self = this;
@@ -6841,4 +8036,563 @@ var Cross3v3View = BaseLayer.extend({
     BattleUnit.prototype.hasDebuffEx = function () { return hasDebuff(this, true); };
     BattleUnit.prototype._debuffScan271 = true;
     cc.log("[BattleProfile271] live debuff scan optimized");
+})();
+
+
+// Request one inventory snapshot on clients that can apply it in one pass.
+(function () {
+    if (typeof Netty === "undefined" || typeof EventDispatcher === "undefined" ||
+        typeof SVRCMD === "undefined" || !SVRCMD.GetSecrets) return;
+
+    var command = SVRCMD.GetSecrets;
+    var send = Netty.prototype.sendPackage;
+    var dispatch = EventDispatcher.prototype.dispatchEvent;
+
+    Netty.prototype.sendPackage = function (cmd, params) {
+        if (cmd === command && Array.isArray(params) && !params.length &&
+            typeof gamePlayer !== "undefined" && gamePlayer &&
+            typeof gamePlayer.updateTacticsBatch === "function")
+            return send.call(this, cmd, ["secret_snapshot_v1"]);
+        return send.apply(this, arguments);
+    };
+
+    EventDispatcher.prototype.dispatchEvent = function (key, packet) {
+        var data = packet && packet.data;
+        if (key === command && data && data.snapshot === true && Array.isArray(data.secrets) &&
+            !pkgReader.getPkgError(packet) && typeof gamePlayer !== "undefined" && gamePlayer &&
+            typeof gamePlayer.updateTacticsBatch === "function") {
+            gamePlayer.updateTacticsBatch(data.secrets);
+            // The existing login listener still advances to ChapterInfo.
+            var forwarded = {}, applied = {};
+            Object.keys(packet).forEach(function (name) { forwarded[name] = packet[name]; });
+            Object.keys(data).forEach(function (name) { applied[name] = data[name]; });
+            applied.secrets = [];
+            forwarded.data = applied;
+            return dispatch.call(this, key, forwarded);
+        }
+        return dispatch.apply(this, arguments);
+    };
+})();
+
+
+// SS1 decorations begin
+(function () {
+    if (typeof BaseLayer === "undefined" || typeof gamePlayer === "undefined" || !gamePlayer || typeof SelectFrameView === "undefined" || typeof AboardView === "undefined" || typeof PkVo === "undefined") return;
+var SS1ChatStyleItems = [{"id":98101,"kind":"background","name":"Nền Lam Đêm","color":"#112745","accent":"#294775"},{"id":98102,"kind":"background","name":"Nền KING OF SS1","color":"#18162C","accent":"#51426F","set":"king-of-ss1"},{"id":98103,"kind":"border","name":"Viền KING OF SS1","color":"#F4E7FE","accent":"#8E78BA","set":"king-of-ss1"},{"id":98104,"kind":"border","name":"Viền Hoàng Kim","color":"#F3D398","accent":"#A97B48"}];
+var SS1Decorations = (function () {
+    var frameId = 816;
+    if (typeof Config !== "undefined" && Config.item) {
+        if (!Config.item[frameId]) Config.item[frameId] = {id:816, name:"Khung Avatar SS1", icon_id:"816", item_type:10, quality:2, sell_price:0, desc:"Khung avatar mùa SS1"};
+        SS1ChatStyleItems.forEach(function (item) {
+            if (!Config.item[item.id]) Config.item[item.id] = {id:item.id, name:item.name, icon_id:"1004", item_type:5, quality:4, sell_price:0, desc:"Trang bị trong Hồ sơ > Trang trí."};
+        });
+    }
+    var sheets = {frame: [180, 180], title: [252, 86]};
+    var cachedFrames = {};
+    var kingSet = SS1ChatStyleItems.filter(function (item) { return item.set === 'king-of-ss1'; });
+
+    function frames(kind) {
+        if (cachedFrames[kind]) return cachedFrames[kind];
+        var size = sheets[kind], result = [];
+        var texture = 'res/ss1/' + kind + '.png';
+        for (var i = 0; i < 36; i++) {
+            var frame = new cc.SpriteFrame(texture, cc.rect(i % 6 * size[0], Math.floor(i / 6) * size[1], size[0], size[1]));
+            var name = 'ss1_' + kind + '_' + i;
+            cc.spriteFrameCache.addSpriteFrame(frame, name);
+            result.push(name);
+        }
+        cachedFrames[kind] = result;
+        return result;
+    }
+
+    function animate(parent, kind, x, y, width) {
+        var sequence = frames(kind);
+        var node = cc.Sprite.create('#' + sequence[0]);
+        node.setPosition(x, y);
+        node.setScale(width / sheets[kind][0]);
+        parent.addChild(node, 5);
+        var step = 0;
+        node.schedule(function () {
+            step = (step + 1) % sequence.length;
+            node.setSpriteFrame(sequence[step]);
+        }, 1 / 15);
+        return node;
+    }
+
+    function isFrame(icon) { return Math.floor(Number(icon) / 100000) === frameId; }
+
+    function prepareFrame() {
+        var name = 'item_' + frameId + '.png';
+        if (!cc.spriteFrameCache.getSpriteFrame(name))
+            cc.spriteFrameCache.addSpriteFrame(cc.spriteFrameCache.getSpriteFrame(frames('frame')[0]), name);
+    }
+
+    function request(owner, params, callback, command) {
+        command = command || 'ChatDecorations';
+        if (owner._ss1Pending || !Netty.shared().isConnected()) return;
+        owner._ss1Pending = true;
+        EventDispatcher.shared().addListener(command, function (cmd, packet) {
+            EventDispatcher.shared().removeListenerByDelgate(owner, command);
+            owner._ss1Pending = false;
+            if (!pkgReader.getPkgError(packet)) {
+                try { callback(packet.data); }
+                catch (error) { cc.log('[SS1] ' + error); }
+            }
+        }, owner);
+        Netty.shared().sendPackage(command, params);
+    }
+
+    function styleSprite(parent, path, x, y, width, height, depth) {
+        var sprite = cc.Sprite.create(path);
+        sprite.setPosition(x, y);
+        sprite.setScaleX(width / sprite.width);
+        sprite.setScaleY(height / sprite.height);
+        parent.addChild(sprite, depth);
+        return sprite;
+    }
+
+    function paintChatStyle(parent, style, x, y, width, height, animateStyle) {
+        var painted = false;
+        ['background', 'border'].forEach(function (kind, index) {
+            var id = style[kind];
+            var item = SS1ChatStyleItems.filter(function (entry) { return entry.id === id && entry.kind === kind; })[0];
+            if (!item) return;
+            var path = 'res/ss1/chat-' + id;
+            styleSprite(parent, path + '.png', x, y, width, height, -4 + index * 2);
+            if (animateStyle && item.set === 'king-of-ss1') {
+                var glint = styleSprite(parent, path + '-glint.png', x, y, width, height, -3 + index * 2);
+                var phase = Math.random() * Math.PI * 2;
+                glint.setOpacity(54);
+                glint.schedule(function () {
+                    phase = (phase + 0.18) % (Math.PI * 2);
+                    glint.setOpacity(Math.round(14 + 82 * (0.5 + 0.5 * Math.sin(phase))));
+                }, 1 / 12);
+            }
+            painted = true;
+        });
+        return painted;
+    }
+
+    function renderChatStyle(row, height) {
+        if (!row._obj || !row._obj.chat_style) return;
+        var style;
+        try { style = JSON.parse(row._obj.chat_style); } catch (_) { return; }
+        // The native chat scroll views center 700-wide rows inside a 710-wide clip.
+        return style && paintChatStyle(row, style, 0, 0, 710, height, true);
+    }
+
+    function pickerButton(menu, x, y, text, action, owner) {
+        var button = new cc.MenuItemImage(UiRes.button_middle_up, UiRes.button_middle_down, action, owner);
+        button.setPosition(x, y);
+        NumUnit.initLabelWithStrParser(button.width / 2, button.height / 2, button, text, null, null, null, null, null, null, null, gameColor.btn_yellow, 3);
+        menu.addChild(button);
+        return button;
+    }
+
+    var DecorationPicker = BaseLayer.extend({
+        ctor: function (onChange) {
+            this._super();
+            this.bgTouch = true;
+            this._changed = onChange;
+            this._kind = 'background';
+            var panel = NumUnit.initScale9Sprite(0, 0, 710, 440, null, 4);
+            this._ss1Panel = NumUnit.initPopupBg(WINSIZE.width / 2, WINSIZE.height / 2, panel, this);
+            NumUnit.initBtnClose(WINSIZE.width / 2 + 338, WINSIZE.height / 2 + 205, this, this.onClose, 2);
+            var heading = NumUnit.initImage(355, 398, resPlist.title_floor, panel);
+            NumUnit.initLabel(heading.width / 2, heading.height / 2, heading, 28, 'Trang trí', gameColor.gold);
+            this._tabs = cc.Node.create();
+            panel.addChild(this._tabs, 2);
+            this._options = cc.Node.create();
+            panel.addChild(this._options, 1);
+            this.renderTabs();
+            NumUnit.initLabel(355, 160, this._options, 22, 'Đang tải trang trí…', gameColor.gold);
+            this.refresh([]);
+        },
+        renderTabs: function () {
+            var self = this;
+            this._tabs.removeAllChildren();
+            [['background', 'Nền chat'], ['border', 'Viền chat'], ['title', 'Danh hiệu']].forEach(function (tab, index) {
+                var active = self._kind === tab[0];
+                var button = NumUnit.initButtonUI(active ? ChatRes.tabs_chat_down : ChatRes.tabs_chat_up, ChatRes.tabs_chat_down, function () {
+                    if (self._kind === tab[0]) return;
+                    self._kind = tab[0];
+                    self._choice = null;
+                    self.renderTabs();
+                    self.renderOptions();
+                }, self);
+                button.setPosition(155 + index * 200, 340);
+                self._tabs.addChild(button);
+                NumUnit.initLabel(button.x, button.y, self._tabs, 21, tab[1], active ? gameColor.gold : cc.color.WHITE);
+            });
+        },
+        refresh: function (params) {
+            var self = this;
+            request(this, params, function (data) {
+                self._data = data;
+                self._changed(data.selected.title);
+                self.renderOptions();
+            });
+        },
+        renderOptions: function () {
+            if (!this._data) return;
+            var self = this, kind = this._kind, data = this._data;
+            this._options.removeAllChildren();
+            var items = kind === 'title' ? [{id: 1, name: 'KING OF SS1'}] : SS1ChatStyleItems.filter(function (item) {
+                return item.kind === kind;
+            });
+            var equipped = data.selected[kind] || 0;
+            var selected = !this._choice ? equipped : this._choice.id;
+            var list = new ccui.ListView();
+            list.setDirection(ccui.ScrollView.DIR_VERTICAL);
+            list.setSize(cc.size(292, 276));
+            list.setPosition(22, 26);
+            this._options.addChild(list);
+            function owned(item) {
+                return item.id === 0 || (kind === 'title' ? data.owns_title : data.owned.indexOf(item.id) !== -1);
+            }
+            items.concat([{id: 0, name: 'Mặc định'}]).forEach(function (option) {
+                var row = new ccui.Layout();
+                row.setContentSize(292, 87);
+                var surface = NumUnit.initImage(144, 44, option.id === selected ? ChatRes.tabs_chat_down : ChatRes.tabs_chat_up, row);
+                surface.setScaleX(282 / surface.width);
+                surface.setScaleY(75 / surface.height);
+                var socket = NumUnit.initImage(39, 44, '#item_frame_4.png', row);
+                socket.setScale(56 / socket.width);
+                var chip = cc.Node.create();
+                chip.setPosition(39, 44);
+                row.addChild(chip, 2);
+                if (kind === 'title' && option.id) animate(chip, 'title', 0, 0, 49);
+                else if (option.id) {
+                    var style = {background: 0, border: 0};
+                    style[kind] = option.id;
+                    paintChatStyle(chip, style, 0, 0, 47, 34);
+                } else NumUnit.initLabel(0, 0, chip, 20, '—', gameColor.gold);
+                NumUnit.initLabel(78, 54, row, 21, option.name, cc.color.WHITE, null, 0, 0, 0, 0.5);
+                if (option.id === equipped) {
+                    var mark = NumUnit.initImage(85, 28, BagRes.bag_icon_greenconfirm, row);
+                    mark.setScale(0.65);
+                    NumUnit.initLabel(101, 28, row, 16, 'Đang dùng', gameColor.gold, null, 0, 0, 0, 0.5);
+                } else if (!owned(option)) {
+                    NumUnit.initImage(88, 28, resPlist.icon_lock, row).setScale(0.65);
+                    NumUnit.initLabel(103, 28, row, 16, 'Chưa sở hữu', gameColor.gold, null, 0, 0, 0, 0.5);
+                }
+                row.setTouchEnabled(true);
+                row.addTouchEventListener(function (_, event) {
+                    if (event !== ccui.Widget.TOUCH_ENDED || option.id === selected) return;
+                    self._choice = option;
+                    self.renderOptions();
+                }, self);
+                list.pushBackCustomItem(row);
+            });
+            var option = this._choice || items.filter(function (item) { return item.id === equipped; })[0] || {id: 0, name: 'Mặc định'};
+            var selectedStyle = {background: data.selected.background, border: data.selected.border, title: data.selected.title};
+            selectedStyle[kind] = option.id;
+            var preview = cc.Node.create();
+            preview.setPosition(504, 161);
+            this._options.addChild(preview);
+            NumUnit.initLabel(0, 96, preview, 24, option.name, gameColor.gold);
+            NumUnit.initLabel(0, 67, preview, 17, 'Xem trước', cc.color.WHITE);
+            var backing = NumUnit.initImage(0, 0, ChatRes.tabs_chat_up, preview, -5);
+            backing.setScaleX(354 / backing.width);
+            backing.setScaleY(105 / backing.height);
+            paintChatStyle(preview, selectedStyle, 0, 0, 354, 105, true);
+            var name = NumUnit.initLabel(-158, 19, preview, 20, gamePlayer.team_name || 'Nhẫn giả', gameColor.gold, null, 0, 0, 0, 0.5);
+            if (Number(selectedStyle.title) === 1 && name.width > 180) name.setScaleX(180 / name.width);
+            NumUnit.initLabel(-158, -17, preview, 20, 'Tin nhắn mẫu', cc.color.WHITE, null, 0, 0, 0, 0.5);
+            if (Number(selectedStyle.title) === 1) animate(preview, 'title', 94, 19, 124);
+            var menu = cc.Menu.create();
+            menu.setPosition(0, 0);
+            this._options.addChild(menu, 1);
+            var setOwned = data.owns_title && kingSet.every(function (item) { return data.owned.indexOf(item.id) !== -1; });
+            var setEquipped = Number(data.selected.title) === 1 && kingSet.every(function (item) { return data.selected[item.kind] === item.id; });
+            var canEquipSet = setOwned && !setEquipped;
+            if (owned(option) && option.id !== equipped) {
+                pickerButton(menu, canEquipSet ? 414 : 504, 60, option.id === 0 ? 'Tháo' : 'Trang bị', function () {
+                    self.refresh([kind, option.id]);
+                }, self);
+            }
+            if (canEquipSet) pickerButton(menu, 594, 60, 'Trang bị cả bộ', function () {
+                self.refresh(['set', 'king-of-ss1']);
+            }, self);
+        },
+        onExit: function () {
+            EventDispatcher.shared().removeListenerByDelgate(this, 'ChatDecorations');
+            this._super();
+        }
+    });
+
+    function install() {
+        var getFrame = gamePlayer.getFrame;
+        gamePlayer.getFrame = function (icon) {
+            if (isFrame(icon || this.icon)) prepareFrame();
+            return getFrame.apply(this, arguments);
+        };
+        var addFrame = SelectFrameView.prototype.addFrame;
+        SelectFrameView.prototype.addFrame = function (config) {
+            if (Number(config.id) === frameId) prepareFrame();
+            return addFrame.apply(this, arguments);
+        };
+        var onTip = SelectFrameView.prototype.onTip;
+        SelectFrameView.prototype.onTip = function (target) {
+            if (Number(target.tag) === frameId) return NumUnit.prompts('Chưa sở hữu khung avatar SS1.');
+            return onTip.apply(this, arguments);
+        };
+        var initTeam = AboardView.prototype.initTeam;
+        AboardView.prototype.initTeam = function () {
+            initTeam.apply(this, arguments);
+            var self = this, bg = this._bg;
+            function preview(id) {
+                if (self._ss1TitlePreview) self._ss1TitlePreview.removeFromParent(true);
+                self._ss1TitlePreview = Number(id) === 1 ? animate(bg, 'title', bg.width - 122, bg.height - 195, 132) : null;
+            }
+            request(this, [], function (data) {
+                if (!data.available) return;
+                var children = bg.getChildren();
+                for (var i = 0; i < children.length; i++) {
+                    if (!(children[i] instanceof cc.Menu)) continue;
+                    pickerButton(children[i], bg.width - 122, bg.height - 132, 'Trang trí', function () {
+                        try { self.addChild(new DecorationPicker(preview), 3); }
+                        catch (error) { cc.log('[SS1 picker] ' + error); }
+                    }, self);
+                    break;
+                }
+                preview(data.title_id);
+            }, 'SetChatTitle');
+        };
+        var exit = AboardView.prototype.onExit;
+        AboardView.prototype.onExit = function () {
+            EventDispatcher.shared().removeListenerByDelgate(this, 'SetChatTitle');
+            return exit.apply(this, arguments);
+        };
+        var pkVo = PkVo.prototype.ctor;
+        PkVo.prototype.ctor = function (data) {
+            pkVo.apply(this, arguments);
+            this.player_title_id = data.player_title_id;
+            this.chat_style = data.chat_style;
+        };
+        if (typeof PkRankItemRender !== "undefined") hookRank(PkRankItemRender, 1, 'right');
+        if (typeof ShadowRankItemRender !== "undefined") hookRank(ShadowRankItemRender, 0, 'right');
+        if (typeof NoEndRankItem !== "undefined") hookRank(NoEndRankItem, 0, 'tower');
+        if (typeof CrossPkRankItemRender !== "undefined") hookRank(CrossPkRankItemRender, 0, 'cross');
+        if (typeof CrossShadowRankItemRender !== "undefined") hookRank(CrossShadowRankItemRender, 0, 'cross');
+        if (typeof CrossBossRankItemRender !== "undefined") hookRank(CrossBossRankItemRender, 0, 'boss');
+        if (typeof Cross3v3RankItemRender !== "undefined") hookRank(Cross3v3RankItemRender, 0, 'cross');
+    }
+
+    function hookRank(type, index, layout) {
+        var ctor = type.prototype.ctor;
+        type.prototype.ctor = function () {
+            ctor.apply(this, arguments);
+            var row = arguments[index];
+            var size = this.getContentSize();
+            if (!row) return;
+            if (row.chat_style && (row.chat_style.background || row.chat_style.border)) {
+                var panel = this.getChildren().filter(function (node) {
+                    return node.x === 0 && node.y === 0 && Math.abs(node.width * node.getScaleX() - size.width) < 2 &&
+                        Math.abs(node.height - size.height) < 2;
+                })[0];
+                if (panel) {
+                    panel.getChildren().forEach(function (child) { child.setLocalZOrder(Math.max(1, child.getLocalZOrder())); });
+                    var style = cc.Node.create();
+                    panel.addChild(style, 0);
+                    paintChatStyle(style, row.chat_style, panel.width / 2, panel.height / 2, panel.width, panel.height, true);
+                }
+            }
+            if (Number(row.player_title_id) !== 1) return;
+            if (layout === 'cross') rankTitle(this, row, 541, size.height / 2, 156);
+            else if (layout === 'boss') rankTitle(this, row, 470, size.height * 0.73, 127);
+            else if (layout === 'tower') rankTitle(this, row, size.width - 151, size.height * 0.68, 145);
+            else rankTitle(this, row, size.width - 133, size.height / 2, 224);
+        };
+    }
+
+    function chatFrame(row, button, icon, width) {
+        if (!isFrame(icon)) return;
+        button.setOpacity(0);
+        animate(row, 'frame', button.x, button.y, width);
+    }
+
+    function chatTitle(row, x, right, y) {
+        if (Number(row._obj.player_title_id) !== 1) return x;
+        var width = Math.min(162, right - x - 10);
+        if (width < 72) return x;
+        animate(row, 'title', x + 10 + width / 2, y, width);
+        return x + 10 + width;
+    }
+
+    function rankTitle(parent, row, x, y, width) {
+        if (Number(row.player_title_id) === 1) animate(parent, 'title', x, y, width);
+    }
+
+    install();
+    return {chatFrame: chatFrame, chatTitle: chatTitle, rankTitle: rankTitle, animate: animate, isFrame: isFrame, renderChatStyle: renderChatStyle};
+})();
+
+if (typeof ChatContentItemRender !== "undefined") ChatContentItemRender.prototype.init_bg = function() {
+        var decorated = SS1Decorations.renderChatStyle(this, this.height);
+        var line = NumUnit.initImage(0, -this.height/2, ChatRes.chat_line, this, 1);
+        line.scaleX = this.width/line.width;
+        if (decorated) line.setVisible(false);
+        line.setColor(cc.color(30, 42, 58));
+        line.setOpacity(100);
+
+        // Điểm nhấn màu kênh nhỏ ở mép trái
+        var chIndicator = NumUnit.initImage(-this.width/2 + 8, 4, ChatRes.chat_line, this, 2);
+        chIndicator.setScaleX(3 / chIndicator.width);
+        chIndicator.setScaleY(32 / chIndicator.height);
+        chIndicator.setColor(cc.color(0, 225, 240));
+
+        // Avatar compact 48px + khung mảnh
+        var icon_id = this._obj["player_icon"] > 0 ? this._obj["player_icon"] : 10010;
+        var headImg = NumUnit.initImage(-this.width/2 + 55, 4, gamePlayer.getIcon(icon_id), this);
+        headImg.scale = 0.52;
+
+        var frame = gamePlayer.getFrame(icon_id);
+        var btn = NumUnit.initButtonUI(frame, frame, this.heroMessagePopup, this);
+        btn.setPosition(headImg.x, headImg.y);
+        this.addChild(btn);
+        btn.setScale(0.52);
+        SS1Decorations.chatFrame(this, btn, icon_id, 94);
+
+        // Tên vàng nhạt không dùng đĩa tên thô dày
+        var pName = (this._obj.player_name && this._obj.player_name !== "") ? this._obj.player_name : LANSTR.nonameteam;
+        var nameLabel = NumUnit.initLabel(-this.width/2 + 115, headImg.y + 16, this, 22, pName, gameColor.gold, null, 0, 0, 0, 0.5);
+
+        var titleRight = this.width / 2 - 86;
+        var maxNameWidth = titleRight - nameLabel.x - (Number(this._obj.player_title_id) === 1 ? 172 : 0);
+        if (nameLabel.width > maxNameWidth) nameLabel.setScaleX(maxNameWidth / nameLabel.width);
+        var nameEnd = nameLabel.x + nameLabel.width * nameLabel.getScaleX();
+        SS1Decorations.chatTitle(this, nameEnd, titleRight, nameLabel.y);
+        
+        // Thời gian gửi
+        var myDate = new Date(this._obj.create_time*1000);
+        var h = myDate.getHours();
+        var m = myDate.getMinutes();
+        var show_time = (h > 9 ? h : ("0" + h)) + ":" + (m > 9 ? m : ("0" + m));
+        var timeTxt = NumUnit.initLabel(this.width/2 - 75, nameLabel.y, this, 18, show_time, cc.color(120, 140, 165), null, 0, 0, 0, 0.5);
+    };
+
+if (typeof ChatPrivateContentItemRender !== "undefined") ChatPrivateContentItemRender.prototype.init_bg = function () {
+        if (!this._obj || this._obj.send_to == 0 || this._obj.send_to == -1) {
+            this.setVisible(false);
+            return;
+        }
+
+        var decorated = SS1Decorations.renderChatStyle(this, 102);
+        var line = NumUnit.initImage(0, -this.height/2, ChatRes.chat_line, this, 1);
+        line.scaleX = this.width/line.width;
+        if (decorated) line.setVisible(false);
+
+        if(this._obj.send_to != gamePlayer.id)  // 私聊别人 (Mình gửi cho người khác)
+        {
+            var sendToTxt = NumUnit.initLabel(-this.width/2 + 30, 30, this, 20, LANSTR.ChatPrivateContentItemRender_sendToTxt, gameColor.gold, null, 0, 0, 0, 0.5);
+            var toNameStr = this._obj.send_to_name || (this._obj.send_to ? ("ID: " + this._obj.send_to) : "");
+            this._name = NumUnit.initLabel(sendToTxt.x + sendToTxt.width + 10, sendToTxt.y, this, 22, toNameStr, gameColor.gold, null, 0, 0, 0, 0.5);
+
+            SS1Decorations.chatTitle(this, this._name.x + this._name.width, this.width / 2 - 112, 30);
+            var myDate = new Date(this._obj.create_time*1000);
+            var h = myDate.getHours();
+            var m = myDate.getMinutes();
+            var show_time = (h > 9 ? h : ("0" + h)) + ":" + (m > 9 ? m : ("0" + m));
+            var timeTxt = NumUnit.initLabel(this.width/2 - 100, sendToTxt.y, this, 22, show_time, gameColor.gold, null, 0, 0, 0, 0.5);
+        }
+        else    // 别人私聊自己 (Người khác gửi cho mình)
+        {
+            var icon_id = this._obj.player_icon > 0 ? this._obj.player_icon : 1010020;
+            var headImg = NumUnit.initImage(-this.width/2 + 50, 0, gamePlayer.getIcon(icon_id), this);
+            headImg.scale = 0.6;
+
+            var frame = gamePlayer.getFrame(icon_id);
+            var btn = NumUnit.initButtonUI(frame, frame, this.heroMessagePopup, this);
+            btn.setPosition(headImg.x, headImg.y);
+            this.addChild(btn);
+            btn.setScale(0.6);
+            SS1Decorations.chatFrame(this, btn, icon_id, 108);
+
+            this._name = NumUnit.initLabel(headImg.x + 66, headImg.y + 30, this, 22, this._obj.player_name || LANSTR.nonameteam, gameColor.gold, null, 0, 0, 0, 0.5);
+
+            var nameEnd = SS1Decorations.chatTitle(this, this._name.x + this._name.width, this.width / 2 - 185, this._name.y);
+            var speaktoTxt = NumUnit.initLabel(nameEnd + 10, headImg.y + 30, this, 20, LANSTR.ChatPrivateContentItemRender_speaktoTxt, gameColor.gold, null, 0, 0, 0, 0.5);
+
+            var myDate = new Date(this._obj.create_time*1000);
+            var h = myDate.getHours();
+            var m = myDate.getMinutes();
+            var show_time = (h > 9 ? h : ("0" + h)) + ":" + (m > 9 ? m : ("0" + m));
+            var timeTxt = NumUnit.initLabel(this.width/2 - 100, this._name.y, this, 22, show_time, gameColor.gold, null, 0, 0, 0, 0.5);
+        }
+    };
+})();
+
+
+// Xu Cược is a read-only item view of the tournament wallet.
+(function () {
+    if (typeof BagMainLayer === "undefined" || typeof BagItemPopup === "undefined" || typeof Player === "undefined") return;
+    var itemId = 98105;
+    var art = "res/luan_vo/xu-cuoc.png";
+    function coinArt(parent, x, y, size, z) {
+        var image = cc.Sprite.create(art);
+        if (!image) return;
+        image.setPosition(x,y);
+        image.setScale(size / image.width);
+        parent.addChild(image,z);
+    }
+
+    var updateItem = Player.prototype.updateItem;
+    Player.prototype.updateItem = function (data) {
+        if (data && data.item_id === itemId) {
+            if (!Config.item[itemId]) {
+                var coin = new ConfigItem();
+                coin.id = itemId;
+                coin.name = "Xu Cược";
+                coin.icon_id = "1004";
+                coin.item_type = ITEMTYPE_MOPUP;
+                coin.quality = 3;
+                Config.item[itemId] = coin;
+            }
+            if (!data.amount && !this.items.some(function (item) {return item.id === itemId;})) return;
+        }
+        return updateItem.apply(this,arguments);
+    };
+
+    var initBagLayer = BagMainLayer.prototype.initLayer;
+    BagMainLayer.prototype.initLayer = function () {
+        var result = initBagLayer.apply(this,arguments);
+        Netty.shared().sendPackage("TournamentBetWallet",[]);
+        return result;
+    };
+
+    var drawBag = BagMainLayer.prototype.init_data;
+    BagMainLayer.prototype.init_data = function () {
+        var result = drawBag.apply(this,arguments);
+        var index = this._now_all.findIndex(function (item) {return item.id === itemId;});
+        if (index < 0 || !this._scrollView) return result;
+        var nodes = this._scrollView.getInnerContainer().getChildren();
+        var btn = nodes.filter(function (node) { return node instanceof ccui.Button && node.tag === index; })[0];
+        if (btn) {
+            var renderer = btn.getVirtualRenderer();
+            if (renderer) renderer.setVisible(false);
+            coinArt(btn,btn.width/2,btn.height/2,Math.min(btn.width,btn.height),3);
+        }
+        return result;
+    };
+
+    var drawDetails = BagItemPopup.prototype.init_bg;
+    BagItemPopup.prototype.init_bg = function (obj) {
+        if (!obj || obj.id !== itemId) return drawDetails.apply(this,arguments);
+        this._obj = obj;
+        var panel = this._bg = NumUnit.initImage(0,0,resPlist.board_explain,this);
+        var x = panel.width/2 - 110, y = panel.height-80;
+        coinArt(panel,x,y,93,1);
+        NumUnit.initImage(x,y,"#item_frame_" + obj.config.quality + ".png",panel,2);
+        var name = NumUnit.initLabel(panel.width/2+50,panel.height-60,panel,27,obj.config.name,cc.color.WHITE);
+        NumUnit.initImage(name.x,name.y-50,resPlist.name_floor_1,panel);
+        var quantity = this._ownTxt = NumUnit.initLabel(name.x+10,name.y-50,panel,26,"",cc.color.YELLOW);
+        function amount(value) { quantity.setString("Có " + String(value).replace(/\B(?=(\d{3})+(?!\d))/g,".") + " xu"); }
+        amount(obj.amount);
+        NumUnit.initLabel(28,panel.height-174,panel,22,"Dùng để dự đoán kết quả trong Luận Võ.",gameColor.gold,
+            null,panel.width-56,0,0,1);
+        EventDispatcher.shared().addListener(EventConst.updateBagItemAmount,function(cmd,data) {
+            if (data.item_id === itemId) amount(data.amount);
+        },Delgate.delgate_BagItem);
+    };
 })();
