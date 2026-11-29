@@ -4220,7 +4220,7 @@ var Cross3v3View = BaseLayer.extend({
     }
 
     var LuanVoBracketView = BaseLayer.extend({
-        addRes: function () { this._super(res_cross_choose.concat(["res/luan_vo/shinobi-duel.png","res/luan_vo/shinobiworld-logo.png","res/luan_vo/guild_panel.png","res/luan_vo/team_name_frame.png","res/luan_vo/tean_ban1.png","res/luan_vo/tean_ban2.png",draftSelectionSeal,draftOrnateFrame,detailCornerArt])); },
+        addRes: function () { this._super(res_cross_choose.concat(["res/luan_vo/shinobi-duel.png","res/luan_vo/shinobiworld-logo.png","res/luan_vo/guild_panel.png","res/luan_vo/team_name_frame.png","res/luan_vo/tean_ban1.png","res/luan_vo/tean_ban2.png",draftSelectionSeal,draftOrnateFrame,detailCornerArt,betCoinArt])); },
 
         initLayer: function () {
             this._super();
@@ -4289,10 +4289,12 @@ var Cross3v3View = BaseLayer.extend({
             this._status.setLocalZOrder(2);
             this._mode = "bracket";
             this._matchTargets = [];
+            this.initBetLeaderboard();
             var touch = cc.EventListener.create({
                 event: cc.EventListener.TOUCH_ONE_BY_ONE,
                 swallowTouches: false,
                 onTouchBegan: function (touch) {
+                    if (self._rankPopup) return false;
                     var point = touch.getLocation();
                     if (self._mode === "room" && self._room && (self._room.phase === "draft" || self._room.phase === "packing")) {
                         var local = self._bracketLayer.convertToNodeSpace(point);
@@ -4377,6 +4379,7 @@ var Cross3v3View = BaseLayer.extend({
                 if (self._heldReplay) return;
                 if (action === "state" && previous && previous.phase === "draft" && incoming.phase === "draft" &&
                     previous.draft.step === incoming.draft.step && previous.draft.deadline === incoming.draft.deadline &&
+                    previous.draft.firstPickSide === incoming.draft.firstPickSide &&
                     self._draftTimerLabel) {
                     self.updateDraftClock(incoming);
                 } else if (action === "state" && previous && previous.phase === "packing" && incoming.phase === "packing" &&
@@ -4407,10 +4410,15 @@ var Cross3v3View = BaseLayer.extend({
             }, this);
             EventDispatcher.shared().addListener("TournamentBet", function (cmd, packet) {
                 var data = packet.data, match = self._activeMatch;
+                if (data && data.action === "leaderboard") {
+                    if (self._updateBetLeaderboard) self._updateBetLeaderboard(data);
+                    return;
+                }
                 if (self._mode !== "detail" || !data || !match || data.matchId !== match.id) return;
-                if (data.action === "place") self._placingBet = false;
+                var wagerSent = data.action === "place" || data.action === "add";
+                if (wagerSent) self._placingBet = false;
                 if (data.error) {
-                    if (data.action === "place") {
+                    if (wagerSent) {
                         if (self._updateBetPopup) self._updateBetPopup(self._market,data.error);
                         self.requestMarket("state");
                     }
@@ -4420,11 +4428,12 @@ var Cross3v3View = BaseLayer.extend({
                 var changed = JSON.stringify(self._market) !== JSON.stringify(data.market);
                 self._market = data.market;
                 if (data.market.item) gamePlayer.updateItem(data.market.item);
-                if (data.action === "place" && data.market.own) {
+                if (wagerSent && data.market.own) {
                     if (self._betPopup) self._betPopup.removeFromParent(true);
                     self._betPopup = null;
                     self._updateBetPopup = null;
-                    NumUnit.prompts("Đã lưu phiếu dự đoán.");
+                    NumUnit.prompts(data.action === "add" ? "Đã đặt thêm. Tổng phiếu " +
+                        self.betNumber(data.market.own.amount) + " xu." : "Đã lưu phiếu dự đoán.");
                 } else if (self._updateBetPopup) self._updateBetPopup(data.market);
                 if (changed) self.renderDetail();
             }, this);
@@ -4458,6 +4467,8 @@ var Cross3v3View = BaseLayer.extend({
                 }
                 var tournament = packet.data && packet.data.tournament;
                 self.updateLiveHeader(tournament && tournament.streamUrl);
+                self._betRankingEnabled = !!(packet.data && packet.data.betsEnabled);
+                self._betRankButton.setVisible(self._mode === "bracket" && self._betRankingEnabled);
                 if (self._mode === "bracket") {
                     var snapshot = JSON.stringify(tournament && tournament.matches.map(function (match) {
                         return [match.slots, match.score, match.winner, match.phase, match.games.length,
@@ -4521,6 +4532,7 @@ var Cross3v3View = BaseLayer.extend({
                 zoom.mark.setVisible(visible);
             });
             this._boardHeading.setVisible(visible);
+            this._betRankButton.setVisible(visible && !!this._betRankingEnabled);
             this._back.setVisible(!visible);
         },
 
@@ -4911,6 +4923,9 @@ var Cross3v3View = BaseLayer.extend({
                 var label = ticket ? "Xem phiếu" : "Đặt xu";
                 button(layer,cx,y - 44,label,function () { self.openBetPopup(names); },22).setScale(.61);
                 if (ticket) NumUnit.initLabelYellow(cx - width/3, y-43, layer, 13, this.betTicketText(ticket));
+                if (market.canAdd) button(layer, cx + width/3, y-44, "Đặt thêm xu", function () {
+                    self.openAddBetPopup(names);
+                }, 17).setScale(.72);
             } else if (market.status === "open") {
                 NumUnit.initLabel(cx,y-44,layer,14,"Dành cho người xem",cc.color(208,184,185));
             }
@@ -5026,9 +5041,16 @@ var Cross3v3View = BaseLayer.extend({
                     return label(x,cy-24,21,"",index===1 ? gold : ink);
                 });
                 var status = label(cx,bottom+52,13,"",muted);
-                this.roomLink(root,cx,bottom+25,"Đóng",close);
+                var add = button(root, cx + 91, bottom + 25, "Đặt thêm xu", function () {
+                    if (!self._market.canAdd) return;
+                    close();
+                    self.openAddBetPopup(names);
+                }, 17);
+                add.setScale(.69);
+                this.roomLink(root, cx - 91, bottom + 25, "Đóng", close);
                 this._updateBetPopup = function(updated) {
                     if (!updated.own) return;
+                    add.setVisible(!!updated.canAdd);
                     metrics[0].setString(self.betNumber(updated.own.amount)+" xu");
                     metrics[1].setString(updated.own.payout === null ? "—" : self.betNumber(updated.own.payout)+" xu");
                     metrics[2].setString(self.betNumber(updated.balance)+" xu");
@@ -5076,11 +5098,12 @@ var Cross3v3View = BaseLayer.extend({
             plate(cx+29,inputY,174,34,7,cc.color(16,14,28),cc.color(124,86,113));
             var input = new cc.EditBox(cc.size(156,32),new cc.Scale9Sprite());
             input.setPosition(cx+29,inputY);
-            input.setPlaceHolder("Nhập số xu");
-            input.setMaxLength(7);
+            var minBet = market.minBet || 100, maxBet = market.maxBet || 1000;
+            input.setPlaceHolder(minBet + " – " + maxBet + " xu");
+            input.setMaxLength(String(maxBet).length);
             if (cc.EDITBOX_INPUT_MODE_NUMERIC !== undefined) input.setInputMode(cc.EDITBOX_INPUT_MODE_NUMERIC);
             root.addChild(input,2);
-            var presets = [50,100,250,500];
+            var presets = [minBet, 250, 500, maxBet];
             presets.forEach(function(amount,index){
                 var x = cx+(index-1.5)*75, y = top-239;
                 var hit = NumUnit.initButtonUI(UiRes.button_small_up,UiRes.button_small_down,function(){
@@ -5100,8 +5123,8 @@ var Cross3v3View = BaseLayer.extend({
             var confirm = button(root,cx+93,bottom+27,"Đặt xu",function(){
                 var value = input.getString().trim(), amount = Number(value);
                 if (!self._market.canBet || self._placingBet) return;
-                if (side < 0 || !/^\d+$/.test(value) || amount < 1 || amount > self._market.balance) {
-                    self._updateBetPopup(self._market,"Chọn một bên và nhập số xu trong số dư của bạn.");
+                if (side < 0 || !/^\d+$/.test(value) || amount < minBet || amount > maxBet || amount > self._market.balance) {
+                    self._updateBetPopup(self._market,"Chọn một bên và nhập " + minBet + "–" + maxBet + " xu trong số dư.");
                     return;
                 }
                 self._placingBet = true;
@@ -5127,10 +5150,12 @@ var Cross3v3View = BaseLayer.extend({
                     card.rate.setString(self.betShareText(updated,index));
                 });
                 var amount = Number(input.getString());
-                var hint = "Tỷ lệ thay đổi cho tới khi khóa cược.";
-                if (side >= 0 && amount > 0 && amount <= updated.balance && updated.totals[1-side] > 0) {
+                var minRatePercent = updated.minRatePercent || 130, maxRatePercent = updated.maxRatePercent || 250;
+                var hint = "Tỷ lệ " + self.betRate(minRatePercent / 100) + " đến " + self.betRate(maxRatePercent / 100) + " khi thắng.";
+                if (side >= 0 && /^\d+$/.test(input.getString().trim()) && amount >= minBet && amount <= maxBet && amount <= updated.balance) {
                     var pool = updated.totals[0] + updated.totals[1];
-                    var estimate = Math.floor(amount*(pool+amount)/(updated.totals[side]+amount));
+                    var raw = Math.floor(amount * (pool + amount) / (updated.totals[side] + amount));
+                    var estimate = Math.max(Math.ceil(amount * minRatePercent / 100), Math.min(raw, Math.floor(amount * maxRatePercent / 100)));
                     hint = "Nếu thắng, dự kiến nhận " + self.betNumber(estimate) + " xu cả gốc.";
                 }
                 message.setString(error || (self._placingBet ? "Đang gửi phiếu…" : updated.canBet ? hint : self.betStatus(updated.status)));
@@ -5412,6 +5437,12 @@ var Cross3v3View = BaseLayer.extend({
                     var caption = names[side] + "  ·  " + status;
                     NumUnit.initLabel(x, teamTop - 15, layer, 17,
                         caption.length > 32 ? caption.slice(0, 31) + "…" : caption, ink);
+                    if (drafting && room.draft.firstPickSide === side) {
+                        var pickY = teamTop + 14;
+                        drawInsetPlate(layer, x, pickY, 94, 23, 6, cc.color(81, 43, 44),
+                            cc.color(249, 193, 109), cc.color(139, 84, 70));
+                        NumUnit.initLabel(x, pickY, layer, 15, "Pick đầu", cc.color(255, 224, 174));
+                    }
                     var stride = (width - 42) / 5;
                     var size = Math.min(58, stride - 8);
                     var slotY = teamTop - (drafting ? 64 : 65);
@@ -5831,6 +5862,236 @@ var Cross3v3View = BaseLayer.extend({
             this._super();
         }
     });
+
+    LuanVoBracketView.prototype.openAddBetPopup = function (names) {
+        var self = this;
+        var market = this._market;
+        if (this._betPopup || !market || !market.canAdd || !market.own) return;
+        var popup = new cc.Layer();
+        var ticketSide = market.own.side;
+        var w = WINSIZE.width, h = WINSIZE.height, cx = w / 2, cy = h / 2;
+        var width = Math.min(550, w - 28), height = 315, top = cy + height / 2, bottom = cy - height / 2;
+        var gold = cc.color(255, 221, 160), ink = cc.color(232, 215, 228);
+        var team = tournamentTeamColors[ticketSide];
+        var attempt;
+        this._betPopup = popup;
+        this.addChild(popup, 150);
+        popup.addChild(new cc.LayerColor(cc.color(7, 8, 18, 193), w, h));
+        cc.eventManager.addListener(cc.EventListener.create({
+            event: cc.EventListener.TOUCH_ONE_BY_ONE, swallowTouches: true,
+            onTouchBegan: function () { return true; }
+        }), popup);
+
+        drawInsetPlate(popup, cx, cy, width, height, 12, cc.color(31, 22, 41), cc.color(183, 129, 149), cc.color(110, 77, 113));
+        NumUnit.initLabel(cx, top - 25, popup, 23, "Đặt thêm Xu Cược", gold);
+        drawInsetPlate(popup, cx, top - 62, width - 54, 30, 7,
+            tournamentColor(team.base), tournamentColor(team.metal), tournamentColor(team.ridge));
+        var teamName = NumUnit.initLabel(cx, top - 62, popup, 17, names[ticketSide], tournamentColor(team.ink));
+        if (teamName.width > width - 82) teamName.setScaleX((width - 82) / teamName.width);
+        var summary = NumUnit.initLabel(cx, top - 98, popup, 16, "", ink);
+        var input = new cc.EditBox(cc.size(150, 31), new cc.Scale9Sprite());
+        var inputY = top - 137;
+        NumUnit.initLabel(cx - 111, inputY, popup, 16, "Số xu thêm", ink);
+        drawInsetPlate(popup, cx + 33, inputY, 160, 33, 7, cc.color(16, 14, 28), cc.color(124, 86, 113), cc.color(76, 51, 70));
+        input.setPosition(cx + 33, inputY);
+        input.setPlaceHolder("Nhập số xu");
+        input.setMaxLength(4);
+        if (cc.EDITBOX_INPUT_MODE_NUMERIC !== undefined) input.setInputMode(cc.EDITBOX_INPUT_MODE_NUMERIC);
+        popup.addChild(input, 2);
+
+        function capacity(current) {
+            return current && current.canAdd && current.own && current.own.side === ticketSide ?
+                Math.max(0, Math.min((current.maxBet || 1000) - current.own.amount, current.balance)) : 0;
+        }
+
+        var choices = [100, 250, 500, null].map(function (preset, index) {
+            return button(popup, cx + (index - 1.5) * Math.min(95, width / 5), top - 171,
+                preset ? "+" + preset : "Tối đa", function () {
+                    var amount = preset || capacity(self._market);
+                    if (self._placingBet || amount > capacity(self._market) || amount < 1) return;
+                    input.setString(String(amount));
+                    refresh(self._market);
+                }, 16);
+        });
+        choices.forEach(function (choice) { choice.setScale(.65); });
+        var hint = NumUnit.initLabel(cx, bottom + 74, popup, 15, "", ink);
+        this.roomLink(popup, cx - 96, bottom + 32, "Đóng", function () {
+            if (self._placingBet) return;
+            self._betPopup = null;
+            self._updateBetPopup = null;
+            popup.removeFromParent(true);
+        });
+        var confirm = button(popup, cx + 96, bottom + 32, "Đặt thêm xu", function () {
+            var current = self._market, value = input.getString().trim(), amount = Number(value);
+            if (self._placingBet || !capacity(current)) return;
+            if (!/^\d+$/.test(value) || amount < 1 || amount > capacity(current)) {
+                refresh(current, "Nhập từ 1 đến " + self.betNumber(capacity(current)) + " xu.");
+                return;
+            }
+            if (!attempt || attempt.amount !== amount || attempt.previousAmount !== current.own.amount) {
+                attempt = { side: ticketSide, amount: amount, previousAmount: current.own.amount,
+                    requestId: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) + "-" + Math.random().toString(36).slice(2) };
+            }
+            self._placingBet = true;
+            refresh(current);
+            self.requestMarket("add", attempt);
+            self._betTopupTimer = (self._betTopupTimer || 0) + 1;
+            var timer = self._betTopupTimer;
+            self.scheduleOnce(function () {
+                if (self._betPopup !== popup || self._betTopupTimer !== timer || !self._placingBet) return;
+                self._placingBet = false;
+                refresh(self._market, "Chưa nhận phản hồi. Hãy kiểm tra lại tổng xu.");
+                self.requestMarket("state");
+            }, 6);
+        }, 16);
+        confirm.setScale(.88);
+
+        function refresh(current, error) {
+            var room = capacity(current), own = current && current.own;
+            var cap = current && current.maxBet || 1000;
+            summary.setString("Đã đặt " + self.betNumber(own ? own.amount : 0) + "/" + self.betNumber(cap) +
+                " xu  ·  Số dư " + self.betNumber(current ? current.balance : 0) + " xu");
+            var amount = Number(input.getString());
+            var projected = amount >= 1 && amount <= room && /^\d+$/.test(input.getString().trim());
+            var text = room ? projected ? "Tổng sau khi đặt thêm: " + self.betNumber(own.amount + amount) + " xu." :
+                "Có thể đặt thêm tối đa " + self.betNumber(room) + " xu." :
+                own && own.amount >= cap ? "Phiếu đã đạt mức tối đa." :
+                current && current.status === "open" ? "Bạn hiện chưa thể đặt thêm." : "Kèo đã khóa.";
+            confirm.setEnabled(!self._placingBet && room > 0);
+            choices.forEach(function (choice, index) {
+                choice.setEnabled(!self._placingBet && room >= ([100, 250, 500, 1][index]));
+            });
+            hint.setString(error || (self._placingBet ? "Đang cộng thêm xu vào phiếu…" : text));
+        }
+        this._updateBetPopup = refresh;
+        if (typeof input.setDelegate === "function") {
+            input.setDelegate({ editBoxTextChanged: function () { refresh(self._market); } });
+        }
+        input.setString(String(Math.min(100, capacity(market))));
+        refresh(market);
+    };
+
+    var betCoinArt = "res/luan_vo/xu-cuoc.png";
+    var betLeaderboardRow = "res/luan_vo/team_name_frame.png";
+
+    function sizeBetArt(parent, path, x, y, width, height) {
+        var sprite = NumUnit.initImage(x, y, path, parent);
+        sprite.setScaleX(width / sprite.width);
+        sprite.setScaleY(height / sprite.height);
+        return sprite;
+    }
+
+    LuanVoBracketView.prototype.initBetLeaderboard = function () {
+        var self = this;
+        this._betRankButton = button(this, 100, 33, "BXH Xu Cược", function () {
+            self.openBetLeaderboard();
+        }, 17);
+        this._betRankButton.setLocalZOrder(5);
+        this._betRankButton.setVisible(false);
+    };
+
+    LuanVoBracketView.prototype.openBetLeaderboard = function () {
+        if (!this._betRankingEnabled || this._mode !== "bracket" || this._rankPopup) return;
+        var self = this;
+        var popup = new cc.Layer();
+        this._rankPopup = popup;
+        this.addChild(popup, 100);
+        cc.eventManager.addListener(cc.EventListener.create({
+            event: cc.EventListener.TOUCH_ONE_BY_ONE, swallowTouches: true,
+            onTouchBegan: function () { return true; }
+        }), popup);
+
+        var cx = WINSIZE.width / 2, cy = WINSIZE.height / 2;
+        var width = Math.min(870, WINSIZE.width - 44), height = Math.min(500, WINSIZE.height - 42);
+        var top = cy + height / 2, bottom = cy - height / 2, left = cx - width / 2;
+        var gold = cc.color(255, 218, 137), ivory = cc.color(241, 229, 211), soft = cc.color(191, 205, 215);
+        var col = [.085, .318, .578, .743, .908].map(function (fraction) { return left + width * fraction; });
+        var rowHeight = 31, perPage = Math.max(1, Math.floor((height - 173) / rowHeight));
+        var content = new cc.Node();
+        var rows, page = 0, loading = false, error = "", requestNumber = 0;
+
+        popup.addChild(new cc.LayerColor(cc.color(9, 7, 19, 188), WINSIZE.width, WINSIZE.height));
+        var background = sizeBetArt(popup, "res/luan_vo/shinobi-duel.png", cx, cy, width - 26, height - 23);
+        background.setColor(cc.color(86, 75, 100));
+        sizeBetArt(popup, draftOrnateFrame, cx, cy, width, height);
+        sizeBetArt(popup, "#panel_normal_title.png", cx, top - 37, width * .72, 43);
+        sizeBetArt(popup, betCoinArt, cx - 113, top - 37, 26, 26);
+        NumUnit.initLabel(cx + 13, top - 37, popup, 24, "BXH XU CƯỢC", gold);
+        sizeBetArt(popup, betLeaderboardRow, cx, top - 84, width - 53, 27);
+        ["Hạng", "Nhân vật", "Xu kiếm được", "Tổng xu nhận", "Cược đúng"].forEach(function (title, i) {
+            NumUnit.initLabel(col[i], top - 84, popup, 15, title, gold);
+        });
+        popup.addChild(content);
+        NumUnit.initLabel(cx, bottom + 57, popup, 13, "Xếp theo xu thắng sau khi trừ gốc của các phiếu thắng.", soft);
+        NumUnit.initBtnClose(left + width - 26, top - 27, popup, function () {
+            self._rankPopup = null;
+            self._updateBetLeaderboard = null;
+            popup.removeFromParent(true);
+        });
+
+        var prev = button(popup, cx - 96, bottom + 31, "Trước", function () {
+            page--;
+            render();
+        }, 17);
+        var next = button(popup, cx + 96, bottom + 31, "Sau", function () {
+            page++;
+            render();
+        }, 17);
+        var refresh = button(popup, left + width - 101, bottom + 31, "Làm mới", request, 17);
+        prev.setScale(.62);
+        next.setScale(.62);
+        refresh.setScale(.69);
+        var pageLabel = NumUnit.initLabel(cx, bottom + 31, popup, 14, "", ivory);
+
+        function render() {
+            content.removeAllChildren();
+            var total = Math.max(1, Math.ceil((rows ? rows.length : 0) / perPage));
+            page = Math.max(0, Math.min(page, total - 1));
+            prev.setEnabled(!loading && page > 0);
+            next.setEnabled(!loading && page + 1 < total);
+            refresh.setEnabled(!loading);
+            pageLabel.setString(rows && rows.length ? (page + 1) + " / " + total : "");
+            if (loading || error || !rows || !rows.length) {
+                NumUnit.initLabel(cx, cy, content, 18, loading ? "Đang tải bảng xếp hạng…" :
+                    error || "Chưa có lượt cược đúng đã quyết toán.", ivory);
+                return;
+            }
+            rows.slice(page * perPage, (page + 1) * perPage).forEach(function (row, index) {
+                var rank = page * perPage + index + 1, y = top - 115 - index * rowHeight;
+                var strip = sizeBetArt(content, betLeaderboardRow, cx, y, width - 53, 28);
+                if (rank > 3) strip.setColor(cc.color(154, 168, 163));
+                var medal = [gold, cc.color(221, 234, 251), cc.color(243, 170, 121)][rank - 1] || ivory;
+                NumUnit.initLabel(col[0], y, content, rank <= 3 ? 19 : 15, String(rank), medal);
+                var name = "S" + row.serverId + " · " + (row.name || "ID " + row.playerId);
+                var label = NumUnit.initLabel(col[1], y, content, 15, name, ivory);
+                if (label.width > width * .28) label.setScale(width * .28 / label.width);
+                NumUnit.initLabel(col[2], y, content, 16, self.betNumber(row.earned), gold);
+                NumUnit.initLabel(col[3], y, content, 15, self.betNumber(row.received), ivory);
+                NumUnit.initLabel(col[4], y, content, 15, self.betNumber(row.correct), ivory);
+            });
+        }
+        function request() {
+            var current = ++requestNumber;
+            loading = true;
+            error = "";
+            render();
+            Netty.shared().sendPackage("TournamentBet", ["", "leaderboard", {}]);
+            self.scheduleOnce(function () {
+                if (self._rankPopup === popup && requestNumber === current && loading) {
+                    loading = false;
+                    error = "Chưa nhận phản hồi. Hãy bấm Làm mới.";
+                    render();
+                }
+            }, 7);
+        }
+        this._updateBetLeaderboard = function (data) {
+            loading = false;
+            error = data.error ? "Không tải được BXH Xu Cược. Hãy bấm Làm mới." : "";
+            rows = Array.isArray(data.rows) ? data.rows : [];
+            render();
+        };
+        request();
+    };
 
     var LuanVoReturnScene = MainScene.extend({
         onEnter: function () {
@@ -8096,7 +8357,7 @@ var SS1Decorations = (function () {
         var size = sheets[kind], result = [];
         var texture = 'res/ss1/' + kind + '.png';
         for (var i = 0; i < 36; i++) {
-            var frame = new cc.SpriteFrame(texture, cc.rect(i % 6 * size[0], Math.floor(i / 6) * size[1], size[0], size[1]));
+            var frame = new cc.SpriteFrame(texture, cc.rect(i % 6 * size[0], Math.floor(i / 6) * size[1], size[0], kind === 'title' ? 70 : size[1]));
             var name = 'ss1_' + kind + '_' + i;
             cc.spriteFrameCache.addSpriteFrame(frame, name);
             result.push(name);
@@ -8108,7 +8369,7 @@ var SS1Decorations = (function () {
     function animate(parent, kind, x, y, width) {
         var sequence = frames(kind);
         var node = cc.Sprite.create('#' + sequence[0]);
-        node.setPosition(x, y);
+        node.setPosition(x, kind === 'title' ? y + 8 * width / sheets[kind][0] : y);
         node.setScale(width / sheets[kind][0]);
         parent.addChild(node, 5);
         var step = 0;
@@ -8596,3 +8857,420 @@ if (typeof ChatPrivateContentItemRender !== "undefined") ChatPrivateContentItemR
         },Delgate.delgate_BagItem);
     };
 })();
+
+// Shinobi wardrobe and exchange - begin
+(function () {
+    "use strict";
+
+    var character = "res/character/";
+    function assetPaths(model) {
+        return [character + "skeleton_" + model + ".json",
+            character + "texture_" + model + ".json", character + "texture_" + model + ".png"];
+    }
+    function castModel(model) {
+        return typeof model === "string" && /^skin_[a-z0-9_]+$/.test(model) && assetPaths(model).every(function (file) {
+            return !cc.sys.isNative || jsb.fileUtils.isFileExist(file);
+        }) ? model : "";
+    }
+    function newArmature(model) {
+        return DragonBonesNode.create("skeleton_" + model, "texture_" + model, "character_" + model);
+    }
+    function updateLook(hero, payload) {
+        if (payload.skins === undefined) return;
+        hero.shinobiSkin = { model: payload.skin_model };
+    }
+    function applyLook(hero, data) {
+        updateLook(hero, { skins: data.slots, skin_model: data.model });
+    }
+    function getLook(hero) {
+        return hero.shinobiSkin || (hero.link && hero.link.shinobiSkin) || {};
+    }
+
+    function cancel(owner) {
+        var pending = owner.shinobiSkinRequest;
+        if (!pending) return;
+        owner.shinobiSkinRequest = null;
+        owner.unschedule(pending.timeout);
+        EventDispatcher.shared().removeListenerByDelgate(pending, pending.command);
+    }
+    function request(owner, command, args, onData) {
+        if (owner.shinobiSkinRequest) return;
+        var pending = { command: command, timeout: function () {
+            cancel(owner);
+            NumUnit.prompts("Chưa có phản hồi. Mở lại mục Skin để thử lại.");
+        } };
+        owner.shinobiSkinRequest = pending;
+        EventDispatcher.shared().addListener(command, function (cmd, packet) {
+            if (owner.shinobiSkinRequest !== pending) return;
+            cancel(owner);
+            if (packet.error) return NumUnit.prompts(packet.error.msg || "Không thể tải Skin.");
+            if (packet.data) onData(packet.data);
+        }, pending);
+        owner.scheduleOnce(pending.timeout, 12);
+        try {
+            Netty.shared().sendPackage(command, args);
+        } catch (error) {
+            cancel(owner);
+            NumUnit.prompts("Không thể kết nối.");
+        }
+    }
+
+    function wardrobeFrame(asset) {
+        var name = "shinobi_wardrobe_" + asset + ".png";
+        if (!cc.spriteFrameCache.getSpriteFrame(name)) {
+            var texture = cc.textureCache.addImage("res/nr_tool/" + asset + ".png");
+            if (!texture) return null;
+            var size = texture.getContentSize();
+            cc.spriteFrameCache.addSpriteFrame(new cc.SpriteFrame(texture, cc.rect(0, 0, size.width, size.height)), name);
+        }
+        return "#" + name;
+    }
+    function wardrobeArt(parent, asset, width, height, z) {
+        var frame = wardrobeFrame(asset);
+        if (!frame) return;
+        var sprite = NumUnit.initImage(width / 2, height / 2, frame, parent, z);
+        if (!sprite || !sprite.width || !sprite.height) return;
+        sprite.setScaleX(width / sprite.width);
+        sprite.setScaleY(height / sprite.height);
+    }
+    function button(parent, x, y, title, onClick, scale, gold) {
+        var item = new cc.MenuItemImage(gold ? UiRes.button_middle_up : UiRes.button_small_blue_up,
+            gold ? UiRes.button_middle_down : UiRes.button_small_blue_down, onClick);
+        item.setScale(scale || 1);
+        NumUnit.initLabelYellow(item.width / 2, item.height / 2, item, gold ? 27 : 20, title);
+        var menu = cc.Menu.create(item);
+        menu.setPosition(x, y);
+        parent.addChild(menu, 4);
+    }
+
+    function open(profile, data) {
+        if (profile.shinobiSkinPanel) return;
+        var width = Math.min(900, WINSIZE.width * 0.92);
+        var height = Math.min(580, WINSIZE.height * 0.94);
+        var layer = new cc.LayerColor(cc.color(9, 35, 59, 255), width, height);
+        var page = 0;
+        var revision = 0;
+        var previews = [];
+        var cover = new cc.LayerColor(cc.color(0, 0, 0, 166), WINSIZE.width, WINSIZE.height);
+        layer.setPosition((WINSIZE.width - width) / 2, (WINSIZE.height - height) / 2);
+        cover.addChild(layer);
+        cc.eventManager.addListener({
+            event: cc.EventListener.TOUCH_ONE_BY_ONE,
+            swallowTouches: true,
+            onTouchBegan: function () { return true; }
+        }, cover);
+        profile.shinobiSkinPanel = cover;
+        cover.onExit = function () {
+            revision++;
+            disposePreviews();
+            cancel(layer);
+            profile.shinobiSkinPanel = null;
+            cc.LayerColor.prototype.onExit.call(this);
+        };
+        profile.addChild(cover, 50);
+
+        function disposePreviews() {
+            previews.forEach(function (model) { juggler.remove(model); });
+            previews = [];
+        }
+        function pane(parent, x, y, w, h, color) {
+            var node = new cc.LayerColor(color, w, h);
+            node.setPosition(x, y);
+            parent.addChild(node);
+            return node;
+        }
+        function previewModel(itemId) {
+            var base = Hero.getHeroAwakenIconId(profile._hero);
+            var selected = data.items.filter(function (item) { return item.item_id === itemId; })[0];
+            var match = selected && /\/icon_(skin_[a-z0-9_]+)\.png$/.exec(selected.icon_asset);
+            if (!match) return base;
+            var model = match[1];
+            if (Number(base) === Number(data.hero_id) + 1) {
+                var upgraded = model.replace("skin_" + data.hero_id + "_", "skin_" + base + "_");
+                if (castModel(upgraded)) return upgraded;
+            }
+            return castModel(model) || base;
+        }
+        function drawPreview(card, itemId) {
+            var model = previewModel(itemId);
+            var assets = assetPaths(model);
+            var current = revision;
+            cc.loader.load(assets, function (error) {
+                if (error || current !== revision) return;
+                var node = newArmature(model);
+                if (!node) return;
+                previews.push(node);
+                node.setPosition(card.width / 2, Math.min(70, card.height * 0.205));
+                node.setScale(Math.min(1.15, card.width / 206, card.height / 285));
+                card.addChild(node, 3);
+                node.gotoAndPlay("wait");
+                juggler.add(node);
+            });
+        }
+        function equip(slot, itemId) {
+            request(layer, "SetNinjaSkin", [data.hero_id, slot, itemId, data.slots[slot] || 0], function (updated) {
+                if (!profile._hero || Number(profile._hero.id) !== Number(updated.hero_id)) {
+                    cover.removeFromParent(true);
+                    return;
+                }
+                data = updated;
+                applyLook(profile._hero, updated);
+                var live = profile._heros && profile._heros[profile._index];
+                if (live && Number(live.id) === Number(updated.hero_id)) applyLook(live.link || live, updated);
+                profile.addArmatureHero(profile._hero);
+                render();
+            });
+        }
+        function render() {
+            revision++;
+            disposePreviews();
+            layer.removeAllChildren(true);
+            wardrobeArt(layer, "skin_panel", width, height, 0);
+            var header = NumUnit.initLabelYellow(width / 2, height - 22, layer, 27, "Trang phục");
+            var name = NumUnit.initLabelYellow(width / 2, height - 78, layer, 22, profile._hero.config.name);
+            if (header) header.setLocalZOrder(3);
+            if (name) name.setLocalZOrder(3);
+            var close = new cc.MenuItemImage(UiRes.button_close_up, UiRes.button_close_down,
+                function () { cover.removeFromParent(true); });
+            var menu = cc.Menu.create(close);
+            menu.setPosition(width - 19, height - 19);
+            layer.addChild(menu, 5);
+
+            var slot = "outfit";
+            var items = [{ item_id: 0, name: "Mặc định" }].concat(data.items.filter(function (item) { return item.slot === slot; }));
+            var cards = items.slice(page * 3, page * 3 + 3);
+            var gap = 30;
+            var cardWidth = Math.min(230, Math.floor((width - 35 - 2 * gap) / 3));
+            var cardHeight = Math.min(345, Math.floor(height - 220));
+            var cardY = height - 116 - cardHeight;
+            var origin = (width - cards.length * cardWidth - (cards.length - 1) * gap) / 2;
+            cards.forEach(function (item, index) {
+                var active = item.item_id === (data.slots[slot] || 0);
+                var x = origin + index * (cardWidth + gap);
+                var card = pane(layer, x, cardY, cardWidth, cardHeight, cc.color(13, 49, 80, 255));
+                wardrobeArt(card, active ? "skin_card_sel" : "skin_card", cardWidth, cardHeight, 0);
+                var label = NumUnit.initLabelYellow(card.width / 2, card.height * 0.84, card, 20, item.name);
+                if (label) {
+                    label.setLocalZOrder(4);
+                    if (label.width > card.width * 0.74) label.setScale(card.width * 0.74 / label.width);
+                }
+                drawPreview(card, item.item_id);
+                if (item.locked) {
+                    if (cc.spriteFrameCache.getSpriteFrame("lock.png")) {
+                        var lock = NumUnit.initImage(card.width / 2 - 31, 29, "#lock.png", card, 4);
+                        if (lock) lock.setScale(0.72);
+                    }
+                    NumUnit.initLabelYellow(x + cardWidth / 2, cardY - 27, layer, 21, "Chưa mở khóa");
+                } else if (!active) {
+                    button(layer, x + cardWidth / 2, cardY - 27, item.item_id ? "Mặc" : "Tháo",
+                        function () { equip(slot, item.item_id); }, 0.77, true);
+                }
+            });
+            if (page > 0) button(layer, 53, 44, "Trước", function () { page--; render(); }, 0.70);
+            if ((page + 1) * 3 < items.length) button(layer, width - 55, 44, "Sau", function () { page++; render(); }, 0.70);
+        }
+        render();
+    }
+
+
+    function install() {
+        if (typeof PartnerMain === "undefined" || typeof Hero === "undefined") return false;
+        var profile = PartnerMain.prototype;
+        if (profile.shinobiSkinInstalled) return true;
+        profile.shinobiSkinInstalled = true;
+
+        ["initUpdate", "update"].forEach(function (name) {
+            var original = Hero.prototype[name];
+            if (!original) return;
+            Hero.prototype[name] = function (data) {
+                if (data) updateLook(this, data);
+                return original.apply(this, arguments);
+            };
+        });
+        var unzip = Hero.prototype.getUnzipObj;
+        Hero.prototype.getUnzipObj = function () {
+            var hero = unzip.apply(this, arguments);
+            if (hero && this.shinobiSkin) hero.shinobiSkin = this.shinobiSkin;
+            return hero;
+        };
+
+        var init = profile.initBg;
+        profile.initBg = function () {
+            var result = init.apply(this, arguments);
+            var self = this;
+            if (typeof LocalNinjaSkin === "undefined") {
+                var openWardrobe = function () {
+                    var hero = self._hero;
+                    if (!hero || hero.status !== Hero.HERO_HAD) return;
+                    var id = Number(hero.id);
+                    request(self, "NinjaSkinInfo", [id], function (data) {
+                        if (!self._hero || Number(self._hero.id) !== id) return;
+                        applyLook(self._hero, data);
+                        open(self, data);
+                    });
+                };
+                var frame = wardrobeFrame("btn_skin") || wardrobeFrame("skin_page");
+                if (frame) {
+                    var entry = NumUnit.initButtonUI(frame, frame, openWardrobe, self);
+                    entry.setScale(0.9);
+                    entry.setPosition(10, this.bg.height / 2 - 160);
+                    this.bg.addChild(entry, 5);
+                } else {
+                    button(this.bg, 62, this.bg.height - 56, "Skin", openWardrobe, 0.85);
+                }
+            }
+            return result;
+        };
+
+        var draw = profile.addArmatureHero;
+        profile.addArmatureHero = function (hero) {
+            var nextModel = castModel(getLook(hero).model);
+            if (!nextModel) return draw.apply(this, arguments);
+            var originalModel = Hero.getHeroAwakenIconId;
+            Hero.getHeroAwakenIconId = function (current) {
+                return current === hero ? nextModel : originalModel.apply(this, arguments);
+            };
+            try {
+                return draw.apply(this, arguments);
+            } finally {
+                Hero.getHeroAwakenIconId = originalModel;
+            }
+        };
+
+        var exit = profile.onExit;
+        profile.onExit = function () {
+            cancel(this);
+            return exit.apply(this, arguments);
+        };
+        return true;
+    }
+
+    if (!install() && typeof cc !== "undefined" && cc.eventManager && cc.Director) {
+        var listener = cc.eventManager.addCustomListener(cc.Director.EVENT_AFTER_UPDATE, function () {
+            if (install()) cc.eventManager.removeListener(listener);
+        });
+    }
+}());
+
+(function () {
+    "use strict";
+    if (typeof Netty === "undefined" || typeof Activity === "undefined") return;
+    var definitions = {
+        98105: ["Xu Cược", "res/luan_vo/xu-cuoc.png"],
+
+        619560: ["Hắc Zetsu Lục Đạo", "res/character/icon_skin_10560_six_paths.png"],
+        619650: ["Rin Giáng Sinh", "res/character/icon_skin_10650_christmas.png"],
+        619710: ["Toneri Tuyết Rơi", "res/character/icon_skin_10710_snowfall.png"],
+        619790: ["Tsunade Trẻ Giáng Sinh", "res/character/icon_skin_10790_christmas.png"],
+        619960: ["Naruto Hokage Lễ Cưới", "res/character/icon_skin_10960_wedding.png"],
+
+
+    };
+    var sendPackage = Netty.prototype.sendPackage;
+    Netty.prototype.sendPackage = function (command, args) {
+        if (command === "ReceivedEventAward" && Array.isArray(args) && [15836006, 15836007].indexOf(Number(args[1])) >= 0) {
+            if (args.length > 3) return sendPackage.apply(this, arguments);
+            var request = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) +
+                "-" + Math.random().toString(36).slice(2);
+            return sendPackage.call(this, command, [args[0], args[1], args[2] == null ? 1 : args[2], request]);
+        }
+        if (command !== "GetAllEvents") return sendPackage.apply(this, arguments);
+        Object.keys(definitions).forEach(function (id) {
+            if (Config.item[id]) return;
+            var item = new ConfigItem();
+            item.id = Number(id);
+            item.name = definitions[id][0];
+            item.item_type = ITEMTYPE_MOPUP;
+            item.icon_id = "4001";
+            item.quality = 3;
+            Config.item[id] = item;
+        });
+        return sendPackage.call(this, command, (args || []).concat("skin_exchange_v1", "coin_exchange_v1"));
+    };
+    function itemArt(data) {
+        var definition = data && data.type === ActiveItem.TYPE_ITEM && definitions[data.item_id];
+        var asset = definition && definition[1];
+        return asset && (!cc.sys.isNative || jsb.fileUtils.isFileExist(asset)) ? asset : "";
+    }
+    var itemCtor = ActiveItem.prototype.ctor;
+    ActiveItem.prototype.ctor = function (data) {
+        var asset = itemArt(data);
+        if (!asset) return itemCtor.apply(this, arguments);
+        var itemImage = "#item_" + Config.item[data.item_id].icon_id + ".jpg";
+        var nativeImage = NumUnit.initImageTwo;
+        NumUnit.initImageTwo = function (x, y, image, frame, parent) {
+            if (image === itemImage) {
+                var bg = NumUnit.initImage(x, y, frame, parent);
+                if (bg) {
+                    var icon = NumUnit.initImage(bg.width / 2, bg.height / 2, asset, bg, 2);
+                    if (icon) icon.setScale(0.75 * Math.min(bg.width, bg.height) / Math.max(icon.width, icon.height));
+                    return bg;
+                }
+            }
+            return nativeImage.apply(this, arguments);
+        };
+        try {
+            return itemCtor.apply(this, arguments);
+        } finally {
+            NumUnit.initImageTwo = nativeImage;
+        }
+    };
+    if (typeof ActivityItemRender !== "undefined") {
+        var skinReward = function (data) {
+            if (!data || (data.kind !== 80360 && data.kind !== 80361)) return null;
+            var id = data.items && data.items[0] && data.items[0].item_id;
+            return id >= 619000 ? definitions[id] : null;
+        };
+        var initRow = ActivityItemRender.prototype.init_bg;
+        ActivityItemRender.prototype.init_bg = function () {
+            var data = this._data;
+            var skin = skinReward(data);
+            if (!skin) return initRow.apply(this, arguments);
+            var text = data.intro;
+            data.intro = skin[0];
+            try {
+                initRow.apply(this, arguments);
+            } finally {
+                data.intro = text;
+            }
+            NumUnit.initLabelYellow(-230, -19, this, 17, "3.600 Xu Cược");
+        };
+        var receive = ActivityItemRender.prototype.toGetReward;
+        ActivityItemRender.prototype.toGetReward = function () {
+            var data = this._data;
+            if (skinReward(data) && !data.items_count.every(Activity.getProcess)) {
+                NumUnit.prompts("Cần 3.600 Xu Cược Luận Võ.");
+                return;
+            }
+            return receive.apply(this, arguments);
+        };
+    }
+    if (typeof ActiveView !== "undefined" && ActiveView.prototype._getGroupsByLabel) {
+        var getGroups = ActiveView.prototype._getGroupsByLabel;
+        ActiveView.prototype._getGroupsByLabel = function () {
+            var groups = this._activitys || [];
+            for (var i = 0; i < groups.length; i++) {
+                var entries = groups[i];
+                if (entries.kind !== 80361 || !entries.length || entries[0].id === 15836006) continue;
+                entries.sort(function (a, b) {
+                    var first = a.id === 15836006 ? 0 : a.id === 15836007 ? 1 : 2;
+                    var second = b.id === 15836006 ? 0 : b.id === 15836007 ? 1 : 2;
+                    return first - second || a.id - b.id;
+                });
+            }
+            return getGroups.apply(this, arguments);
+        };
+    }
+    var getImage = Activity.getImage;
+    Activity.getImage = function (data, x, y, parent) {
+        var result = getImage.apply(this, arguments);
+        var definition = data && data.type === ActiveItem.TYPE_ITEM && definitions[data.item_id];
+        if (result && definition && definition[1] &&
+            (!cc.sys.isNative || jsb.fileUtils.isFileExist(definition[1]))) {
+            var icon = NumUnit.initImage(result.width / 2, result.height / 2, definition[1], result, 2);
+            if (icon) icon.setScale(0.74 * Math.min(result.width, result.height) / Math.max(icon.width, icon.height));
+        }
+        return result;
+    };
+}());
+// Shinobi wardrobe and exchange - end
