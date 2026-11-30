@@ -8342,6 +8342,47 @@ var Cross3v3View = BaseLayer.extend({
 var SS1ChatStyleItems = [{"id":98101,"kind":"background","name":"Nền Lam Đêm","color":"#112745","accent":"#294775"},{"id":98102,"kind":"background","name":"Nền KING OF SS1","color":"#18162C","accent":"#51426F","set":"king-of-ss1"},{"id":98103,"kind":"border","name":"Viền KING OF SS1","color":"#F4E7FE","accent":"#8E78BA","set":"king-of-ss1"},{"id":98104,"kind":"border","name":"Viền Hoàng Kim","color":"#F3D398","accent":"#A97B48"}];
 var SS1Decorations = (function () {
     var frameId = 816;
+    function ensureSS1FrameConfig() {
+        if (typeof Config === "undefined" || !Config.item || Config.item[frameId]) return;
+        Config.item[frameId] = {id: frameId, name: "Khung Avatar SS1", icon_id: "816", item_type: 10, quality: 2, sell_price: 0, desc: "Khung avatar mùa SS1"};
+    }
+    ensureSS1FrameConfig();
+    if (typeof Config !== "undefined" && typeof Config.initItem === "function") {
+        var initSS1Items = Config.initItem;
+        Config.initItem = function () {
+            var result = initSS1Items.apply(this, arguments);
+            ensureSS1FrameConfig();
+            return result;
+        };
+    }
+    if (typeof Player !== "undefined" && typeof Player.prototype.updateItem === "function") {
+        var updateSS1Inventory = Player.prototype.updateItem;
+        Player.prototype.updateItem = function (data) {
+            if (data && Number(data.item_id) === frameId) ensureSS1FrameConfig();
+            return updateSS1Inventory.apply(this, arguments);
+        };
+    }
+    if (typeof SelectFrameView !== "undefined" && typeof SelectFrameView.prototype.initData === "function") {
+        var initSS1FrameList = SelectFrameView.prototype.initData;
+        SelectFrameView.prototype.initData = function () {
+            ensureSS1FrameConfig();
+            this._ss1OwnedFrameShown = false;
+            return initSS1FrameList.apply(this, arguments);
+        };
+        var addSS1FrameRow = SelectFrameView.prototype.addFrame;
+        SelectFrameView.prototype.addFrame = function (config) {
+            if (Number(config.id) === frameId && this._ss1OwnedFrameShown) return;
+            var result = addSS1FrameRow.apply(this, arguments);
+            if (Number(config.id) === 0 && gamePlayer.items.some(function (item) {
+                return Number(item.id) === frameId && item.amount > 0;
+            })) {
+                prepareFrame();
+                addSS1FrameRow.call(this, Config.item[frameId], false);
+                this._ss1OwnedFrameShown = true;
+            }
+            return result;
+        };
+    }
     if (typeof Config !== "undefined" && Config.item) {
         if (!Config.item[frameId]) Config.item[frameId] = {id:816, name:"Khung Avatar SS1", icon_id:"816", item_type:10, quality:2, sell_price:0, desc:"Khung avatar mùa SS1"};
         SS1ChatStyleItems.forEach(function (item) {
