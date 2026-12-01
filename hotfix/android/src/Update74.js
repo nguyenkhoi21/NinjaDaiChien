@@ -9315,3 +9315,679 @@ if (typeof ChatPrivateContentItemRender !== "undefined") ChatPrivateContentItemR
     };
 }());
 // Shinobi wardrobe and exchange - end
+
+// Shinobi battle outfits - begin
+(function () {
+    "use strict";
+
+    var outfits = {
+        619560: [10560, "six_paths", true],
+        619650: [10650, "christmas", true],
+        619710: [10710, "snowfall", true],
+        619790: [10790, "christmas", false],
+        619960: [10960, "wedding", true]
+    };
+    var snowEffects = { 30712: 39712, 30713: 39713, 30714: 39714 };
+    var snowIcons = { 20711: 920711, 20712: 920712, 20713: 920713,
+        20714: 920714, 20715: 920715, 40711: 940711, 40712: 940712 };
+    var effectFields = ["fly_effect_id", "hurt_id_1", "hurt_id_2", "caster_effect_id"];
+
+    function heroId(hero) {
+        return Number(hero && (hero.config && hero.config.id || hero.id));
+    }
+
+    function model(hero) {
+        var look = hero && (hero.shinobiSkin || (hero.link && hero.link.shinobiSkin));
+        var name = look && look.model;
+        if (typeof name !== "string" || !/^skin_[a-z0-9_]+$/.test(name)) return "";
+        return !cc.sys.isNative || assets(name).every(function (file) {
+            return jsb.fileUtils.isFileExist(file);
+        }) ? name : "";
+    }
+
+    function assets(name) {
+        return ["res/character/skeleton_" + name + ".json",
+            "res/character/texture_" + name + ".json", "res/character/texture_" + name + ".png"];
+    }
+
+    function withBattleModel(fn, owner, args) {
+        var original = Hero.getHeroAwakenIconId;
+        Hero.getHeroAwakenIconId = function (hero) {
+            return model(hero) || original.apply(this, arguments);
+        };
+        try {
+            return fn.apply(owner, args);
+        } finally {
+            Hero.getHeroAwakenIconId = original;
+        }
+    }
+
+    function snowy(hero) {
+        return heroId(hero) === 10710 && /^skin_1071[01]_snowfall$/.test(model(hero));
+    }
+
+    function substitute(row, fields) {
+        if (!row) return row;
+        var copy;
+        fields.forEach(function (field) {
+            var replacement = snowEffects[row[field]];
+            if (!replacement || (cc.sys.isNative && !assets("effect_" + replacement).every(function (file) {
+                return jsb.fileUtils.isFileExist(file);
+            }))) return;
+            if (!copy) copy = Object.create(row);
+            copy[field] = replacement;
+        });
+        return copy || row;
+    }
+
+    function wrapEffects(manager, name, identify) {
+        var original = manager[name];
+        if (!original) return;
+        manager[name] = function (key, time, unit, action) {
+            var caster = identify.call(this, unit, action);
+            var character = caster && this.getCharacterById(caster.id);
+            var previous = this.shinobiSnowEffect;
+            this.shinobiSnowEffect = snowy(caster && caster.hero || character && character.data.hero);
+            try {
+                return original.apply(this, arguments);
+            } finally {
+                this.shinobiSnowEffect = previous;
+            }
+        };
+    }
+
+    function installEffects(manager) {
+        var createPlayers = manager.createPlayer;
+        manager.createPlayer = function () {
+            this.shinobiCastTargets = Object.create(null);
+            return createPlayers.apply(this, arguments);
+        };
+        var onCast = manager.onCastHandler;
+        manager.onCastHandler = function (key, time, caster, action) {
+            var id = action && action.skill && action.skill.config.id;
+            if (id && caster && this.shinobiCastTargets) {
+                var castTargets = this.shinobiCastTargets;
+                [action.target].concat(action.appendTargets || []).forEach(function (target) {
+                    if (target) castTargets[id + "/" + target.id] = caster;
+                });
+            }
+            return onCast.apply(this, arguments);
+        };
+        function castOwner(unit, action) {
+            return action && action.actor || unit;
+        }
+        function targetOwner(unit, action) {
+            if (!unit || !action) return null;
+            var skill = action.skill || action;
+            return action.actor || skill.shinobiCaster ||
+                (skill.config && this.shinobiCastTargets && this.shinobiCastTargets[skill.config.id + "/" + unit.id]);
+        }
+        ["onCastHandler", "onStoreEnergyStart", "onGuideSkillBeginHandler", "onActionJumpHandler"].forEach(function (name) {
+            wrapEffects(manager, name, castOwner);
+        });
+        ["onHurtHandler", "onBuffStartHandler"].forEach(function (name) {
+            wrapEffects(manager, name, targetOwner);
+        });
+        [["getSkillEffectInfo", effectFields], ["getBuffEffectInfo", ["effect_id"]]].forEach(function (entry) {
+            var original = manager[entry[0]];
+            manager[entry[0]] = function () {
+                var result = original.apply(this, arguments);
+                return this.shinobiSnowEffect ? substitute(result, entry[1]) : result;
+            };
+        });
+    }
+
+    function iconFrame(imgId) {
+        if (!imgId) return "";
+        var frame = "shinobi_skin_skill_" + imgId + ".png";
+        if (cc.spriteFrameCache.getSpriteFrame(frame)) return "#" + frame;
+        var file = "res/nr_hero/skill_" + imgId + ".png";
+        if (cc.sys.isNative && !jsb.fileUtils.isFileExist(file)) return "";
+        var texture = cc.textureCache.addImage(file);
+        if (!texture) return "";
+        var size = texture.getContentSize();
+        cc.spriteFrameCache.addSpriteFrame(new cc.SpriteFrame(texture, cc.rect(0, 0, size.width, size.height)), frame);
+        return "#" + frame;
+    }
+
+    function installIcons(Card) {
+        var ctor = Card.prototype.ctor;
+        Card.prototype.ctor = function (skill, hero) {
+            if (!snowy(hero)) return ctor.apply(this, arguments);
+            var frame = iconFrame(snowIcons[skill.config.img_id]);
+            if (!frame) return ctor.apply(this, arguments);
+            var init = NumUnit.initImage;
+            var originalFrame = "#skill_" + skill.config.img_id + ".jpg";
+            NumUnit.initImage = function (x, y, asset) {
+                if (asset !== originalFrame) return init.apply(this, arguments);
+                var args = Array.prototype.slice.call(arguments);
+                args[2] = frame;
+                return init.apply(this, args);
+            };
+            try {
+                return ctor.apply(this, arguments);
+            } finally {
+                NumUnit.initImage = init;
+            }
+        };
+    }
+
+    function install() {
+        if (typeof Hero === "undefined" || typeof NumUnit === "undefined" ||
+            typeof BattleModle === "undefined" || typeof BaseCharacter === "undefined" ||
+            typeof FightDataManager === "undefined" || typeof SkillItem === "undefined" ||
+            typeof SkillItemTF === "undefined" || typeof PartnerMain === "undefined" ||
+            !PartnerMain.prototype.shinobiSkinInstalled) return false;
+
+        var clone = Hero.prototype.dataClone;
+        Hero.prototype.dataClone = function (data) {
+            var result = clone.apply(this, arguments);
+            this.shinobiSkin = data.shinobiSkin;
+            return result;
+        };
+        var copyHero = Hero.prototype.clone;
+        Hero.prototype.clone = function () {
+            var hero = copyHero.apply(this, arguments);
+            hero.shinobiSkin = this.shinobiSkin;
+            return hero;
+        };
+        var decodeModel = BattleModle.getModleFromString;
+        BattleModle.getModleFromString = function (data) {
+            var last = data[data.length - 1];
+            var prefix = "shinobi-outfit:";
+            if (typeof last !== "string" || last.indexOf(prefix) !== 0)
+                return decodeModel.apply(this, arguments);
+            var battle = decodeModel.call(this, data.slice(0, -1));
+            var worn;
+            try {
+                worn = JSON.parse(decodeURIComponent(last.slice(prefix.length)));
+            } catch (error) {
+                return battle;
+            }
+            if (!worn || typeof worn !== "object") return battle;
+            battle.attackGroup.concat(battle.defenceGroup).forEach(function (unit) {
+                var outfit = outfits[worn[unit.id]];
+                if (!outfit || outfit[0] !== heroId(unit.hero)) return;
+                var id = outfit[0] + (unit.hero.has_awake && outfit[2] ? 1 : 0);
+                unit.hero.shinobiSkin = { model: "skin_" + id + "_" + outfit[1] };
+            });
+            return battle;
+        };
+        var preload = NumUnit.prepareLoadingRes;
+        NumUnit.prepareLoadingRes = function (battles) {
+            var resources = withBattleModel(preload, this, arguments);
+            var hasSnow = battles.some(function (battle) {
+                return battle.attackGroup.concat(battle.defenceGroup).some(function (unit) {
+                    return snowy(unit.hero);
+                });
+            });
+            if (hasSnow) Object.keys(snowEffects).forEach(function (id) {
+                var files = assets("effect_" + snowEffects[id]);
+                if (!cc.sys.isNative || files.every(function (file) { return jsb.fileUtils.isFileExist(file); }))
+                    resources = resources.concat(files);
+            });
+            return resources;
+        };
+        var createCharacter = BaseCharacter.create;
+        BaseCharacter.create = function () {
+            return withBattleModel(createCharacter, this, arguments);
+        };
+        installEffects(FightDataManager.prototype);
+        installIcons(SkillItem);
+        installIcons(SkillItemTF);
+        return true;
+    }
+
+    if (!install()) {
+        var listener = cc.eventManager.addCustomListener(cc.Director.EVENT_AFTER_UPDATE, function () {
+            if (install()) cc.eventManager.removeListener(listener);
+        });
+    }
+}());
+// Shinobi battle outfits - end
+
+// Shinobi tower auto - begin
+(function () {
+    "use strict";
+    if (typeof NOEndTowerView === "undefined" || typeof NoEndEmbattleView === "undefined" ||
+        typeof FightLayer === "undefined" || typeof FightScene === "undefined" ||
+        typeof FightEndView === "undefined" || typeof MainScene === "undefined") return;
+
+    var run = null;
+
+    function button(owner, x, y, label, action) {
+        var item = new cc.MenuItemImage(UiRes.button_middle_up, UiRes.button_middle_down, action, owner);
+        NumUnit.initLabelYellow(item.width / 2, item.height / 2, item, 25, label);
+        item.setPosition(x, y);
+        var menu = cc.Menu.create(item);
+        menu.setPosition(0, 0);
+        owner.addChild(menu, 20);
+        return menu;
+    }
+
+    function clearControl(current) {
+        var control = current.control;
+        current.control = null;
+        current.controlOwner = null;
+        if (control) control.removeFromParent();
+    }
+
+    function stop(message) {
+        var current = run;
+        run = null;
+        if (!current) return;
+        EventDispatcher.shared().removeListenerByDelgate(current, SVRCMD.BeforeNoEndTowerFight);
+        clearControl(current);
+        if (message) NumUnit.prompts(message);
+    }
+
+    function stopButton(current, owner, x, y) {
+        clearControl(current);
+        current.controlOwner = owner;
+        current.control = button(owner, x, y, "Dừng tự leo", function () {
+            if (run === current) stop();
+        });
+    }
+
+    function watch(current, owner, phase, message) {
+        owner.scheduleOnce(function () {
+            if (run === current && current.phase === phase) stop(message);
+        }, 30);
+    }
+
+    function fight(current, formation) {
+        current.phase = "starting";
+        current.formation = formation;
+        if (formation._shinobiAutoStart) formation._shinobiAutoStart.setEnabled(false);
+        var command = SVRCMD.BeforeNoEndTowerFight;
+        EventDispatcher.shared().addListener(command, function (cmd, response) {
+            EventDispatcher.shared().removeListenerByDelgate(current, cmd);
+            if (run !== current || (!pkgReader.getPkgError(response) && response.data && response.data.sign)) return;
+            if (formation._shinobiAutoStart) formation._shinobiAutoStart.setEnabled(true);
+            stop("Tự leo đã dừng. Không thể bắt đầu trận.");
+        }, current);
+        watch(current, formation, "starting", "Tự leo đã dừng. Chờ vào trận quá lâu.");
+        Loading.add();
+        formation.requestBattle();
+    }
+
+    var formationProto = NoEndEmbattleView.prototype;
+    var initFormation = formationProto.init_bg;
+    formationProto.init_bg = function () {
+        initFormation.apply(this, arguments);
+        var formation = this;
+        this._shinobiAutoStart = button(this, this.size.width - 130, 175, "Tự leo ×3", function () {
+            if (run) return;
+            var heroes = formation.army_arr.map(function (unit) { return unit.hero.id; });
+            if (!heroes.length) return NumUnit.prompts("Chọn đội hình để tự leo tháp.");
+            run = { difficulty: formation._difficult, floor: formation._layer + 1, heroes: heroes };
+            fight(run, formation);
+        });
+    };
+
+    function nextFloor(current, view) {
+        if (run !== current) return;
+        var chapter = view._startId + current.floor + 1;
+        if (!Config.chapter[chapter]) return stop("Đã vượt hết tầng của độ khó này.");
+        if (!Config.chapter_npc[chapter] || !Config.chapter_npc[chapter][current.difficulty])
+            return stop("Tự leo đã dừng. Thiếu dữ liệu tầng kế tiếp.");
+        var formation = new NoEndEmbattleView(chapter, current.difficulty, current.floor);
+        view.addChild(formation, 3);
+        var heroes = formation.army_arr.map(function (unit) { return unit.hero.id; });
+        if (heroes.join(",") !== current.heroes.join(","))
+            return stop("Đội hình cũ không hợp lệ ở tầng này. Hãy chọn lại đội hình.");
+        current.floor++;
+        fight(current, formation);
+    }
+
+    function claim(current, view) {
+        if (run !== current) return;
+        if (view._data.layer !== current.floor || view._data.status !== 1)
+            return stop("Tự leo đã dừng vì tiến độ tháp đã thay đổi.");
+        current.phase = "claiming";
+        var box = view._showReward;
+        if (box) box.setVisible(false);
+        var command = SVRCMD.OpenNoEndTowerBox;
+        var events = EventDispatcher.shared();
+        var request = {};
+        var timeout = function () {
+            events.removeListenerByDelgate(request, command);
+            if (box && box.getParent()) box.setVisible(true);
+            if (run === current) stop("Chưa nhận được phản hồi mở rương. Hãy mở lại Tháp Vô Tận.");
+        };
+        events.addListener(command, function (cmd, response) {
+            events.removeListenerByDelgate(request, cmd);
+            view.unschedule(timeout);
+            if (!view.getParent()) return;
+            var data = response.data;
+            if (pkgReader.getPkgError(response) || !data || data.status !== 0 ||
+                data.difficulty !== current.difficulty || data.layer !== current.floor) {
+                if (box && box.getParent()) box.setVisible(true);
+                if (run === current) stop("Tự leo đã dừng. Không nhận được rương tầng.");
+                return;
+            }
+            view._data = data;
+            view._bopen = view._isshow = true;
+            view.commitData();
+            if (run === current) view.scheduleOnce(function () { nextFloor(current, view); }, 1);
+        }, request);
+        view._shinobiBoxRequest = request;
+        view.scheduleOnce(timeout, 20);
+        Netty.shared().sendPackage(command, [current.difficulty]);
+    }
+
+    var towerProto = NOEndTowerView.prototype;
+    var initTower = towerProto.initLayer;
+    towerProto.initLayer = function () {
+        initTower.apply(this, arguments);
+        var current = run, view = this;
+        if (!current || current.phase !== "returning" || this._difficult !== current.difficulty) return;
+        current.phase = "ready";
+        current.view = this;
+        stopButton(current, this, this._bg.x + 220, this._upone_btn.y + 70);
+        this.scheduleOnce(function () { claim(current, view); }, 0.4);
+    };
+    var exitTower = towerProto.onExit;
+    towerProto.onExit = function () {
+        if (this._shinobiBoxRequest) EventDispatcher.shared().removeListenerByDelgate(this._shinobiBoxRequest);
+        if (run && run.view === this) {
+            if (run.phase !== "starting") stop();
+            else if (run.controlOwner === this) clearControl(run);
+        }
+        return exitTower.apply(this, arguments);
+    };
+
+    ["goWujinTower", "goWujinTowerEX"].forEach(function (method) {
+        var open = MainScene.prototype[method];
+        MainScene.prototype[method] = function () {
+            if (run && run.phase === "returning") watch(run, this, "returning", "Không tải được tiến độ Tháp Vô Tận.");
+            return open.apply(this, arguments);
+        };
+    });
+
+    var fightProto = FightLayer.prototype;
+    var initTop = fightProto.initTopLayer;
+    fightProto.initTopLayer = function () {
+        var status = MAINSCENE.currentViewStatus;
+        var endless = status === MAINSCENE.NOENDTOWER_VIEW || status === MAINSCENE.NOENDTOWER_EX;
+        if (!this.lock && !this.firstplay && (endless || status === MAINSCENE.LOSTTOWER_VIEW)) {
+            var manager = BattleManager.shared();
+            this._shinobiOldTowerSpeed = manager.getSpeed();
+            manager.ai.autoFight(true);
+            manager.setSpeed(3);
+        }
+        initTop.apply(this, arguments);
+        var current = run;
+        if (endless && current && current.phase === "starting" && this.bmList[0] &&
+            current.formation.signCode && this.bmList[0].signCode === current.formation.signCode) {
+            current.phase = "fighting";
+            current.formation = null;
+            current.view = null;
+            current.battle = this;
+            stopButton(current, this._topLayer, WINSIZE.width - 125, 255);
+        }
+    };
+
+    var settle = fightProto.NOEndFightEnd;
+    fightProto.NOEndFightEnd = function () {
+        var current = run;
+        if (current && current.battle === this && current.phase === "fighting") {
+            current.phase = "settling";
+            watch(current, this, "settling", "Tự leo đã dừng vì chưa nhận được kết quả trận.");
+        }
+        return settle.apply(this, arguments);
+    };
+
+    var exitFight = FightScene.prototype.onExit;
+    FightScene.prototype.onExit = function () {
+        var layer = this.layer;
+        if (run && run.battle === layer && run.phase !== "returning") stop();
+        try {
+            return exitFight.apply(this, arguments);
+        } finally {
+            if (layer && layer._shinobiOldTowerSpeed !== undefined) BATTLE_SPEED = layer._shinobiOldTowerSpeed;
+        }
+    };
+
+    var resultProto = FightEndView.prototype;
+    var showResult = resultProto.refreshView;
+    var closeResult = resultProto.onClose;
+    resultProto.refreshView = function (result) {
+        showResult.apply(this, arguments);
+        var current = run, panel = this;
+        if (!current || current.phase !== "settling" || !this.bm ||
+            this.bm.signCode !== current.battle.bmList[0].signCode) return;
+        if (!this.bm.result || result === Cache.FAIl) return stop("Tự leo đã dừng sau khi thua trận.");
+        current.phase = "result";
+        current.result = this;
+        stopButton(current, this, WINSIZE.width - 150, 245);
+        this.scheduleOnce(function () {
+            if (run === current && current.phase === "result") panel.onClose();
+        }, 1.5);
+    };
+    resultProto.onClose = function () {
+        if (this._shinobiTowerClosing) return;
+        if (run && run.result === this) {
+            this._shinobiTowerClosing = true;
+            run.phase = "returning";
+            clearControl(run);
+            run.result = null;
+        }
+        return closeResult.apply(this, arguments);
+    };
+})();
+// Shinobi tower auto - end
+
+// Shinobi expedition rank - begin
+var ShinobiExpeditionRankView = BaseLayer.extend({
+    ctor: function (data) {
+        this._rankData = data;
+        this._page = 0;
+        this._pageSize = 4;
+        this._pageCount = Math.max(1, Math.ceil(data.rows.length / this._pageSize));
+        this._super();
+    },
+
+    addRes: function () {
+        if (cc.spriteFrameCache.getSpriteFrame("pvp_panel.png")) return this._super();
+        return this._super([res.Pvp_plist, res.Pvp_png]);
+    },
+
+    initLayer: function () {
+        this._super();
+        var data = this._rankData;
+        var board = this._board = NumUnit.initImage(WINSIZE.width / 2, WINSIZE.height / 2, resPlist.shop_mainpanel, this);
+        var scale = Math.min(1, (WINSIZE.width - 94) / board.width, (WINSIZE.height - 94) / board.height);
+        board.setScale(scale);
+        var title = NumUnit.initImage(board.width / 2, board.height - 28, UiRes.text_di_red, board);
+        title.setScaleX(0.72);
+        NumUnit.initLabel(board.width / 2, title.y, board, 30, "BXH Tranh Bá Siêu Khó", cc.color.WHITE);
+        NumUnit.initBtnClose(board.x + scale * board.width / 2 - 12, board.y + scale * board.height / 2 - 12, this, this.onClose, 5);
+
+        var keyId = data.keyId || 10430;
+        var amounts = data.rankKeys || [10, 7, 5];
+        var keyConfig = Config.item[keyId];
+        if (keyConfig && cc.spriteFrameCache.getSpriteFrame("item_" + keyConfig.icon_id + ".jpg")) {
+            var key = NumUnit.initImageTwo(board.width / 2 - 235, board.height - 83,
+                "#item_" + keyConfig.icon_id + ".jpg", "#item_frame_" + keyConfig.quality + ".png", board);
+            key.setScale(0.49);
+        }
+        NumUnit.initLabel(board.width / 2 + 25, board.height - 81, board, 22,
+            "Top 1 · " + amounts[0] + "      Top 2 · " + amounts[1] + "      Top 3 · " + amounts[2] + " Key Vàng",
+            cc.color(255, 222, 126));
+
+        this._rowsLayer = cc.Node.create();
+        board.addChild(this._rowsLayer, 1);
+        this._pageLabel = NumUnit.initLabel(board.width / 2, 40, board, 22, "", cc.color.WHITE);
+        this._prevPage = this.pageButton(board.width / 2 - 120, "Trước", -1);
+        this._nextPage = this.pageButton(board.width / 2 + 120, "Sau", 1);
+        this.renderPage();
+    },
+
+    pageButton: function (x, text, step) {
+        var item = new cc.MenuItemImage(UiRes.button_small_up, UiRes.button_small_down, function () {
+            this._page += step;
+            this.renderPage();
+        }, this);
+        NumUnit.initLabelYellow(item.width / 2, item.height / 2, item, 22, text);
+        item.setPosition(x, 40);
+        var menu = cc.Menu.create(item);
+        menu.setPosition(0, 0);
+        this._board.addChild(menu, 2);
+        return item;
+    },
+
+    renderPage: function () {
+        var rows = this._rankData.rows;
+        var board = this._board;
+        var layer = this._rowsLayer;
+        var start = this._page * this._pageSize;
+        layer.removeAllChildren();
+        this._pageLabel.setString(this._pageCount > 1 ? (this._page + 1) + " / " + this._pageCount : "");
+        this._prevPage.setVisible(this._page > 0);
+        this._nextPage.setVisible(this._page + 1 < this._pageCount);
+        if (!rows.length) {
+            NumUnit.initLabel(board.width / 2, board.height / 2, layer, 26, "Hôm nay chưa có lượt hoàn thành đủ 50 ải.", cc.color.WHITE);
+            return;
+        }
+        var rowSpace = (board.height - 170) / this._pageSize;
+        for (var i = start; i < Math.min(rows.length, start + this._pageSize); i++) {
+            this.renderRow(rows[i], i + 1, board.height - 108 - rowSpace * (i - start + 0.5), rowSpace);
+        }
+    },
+
+    renderRow: function (row, rank, y, rowSpace) {
+        var cache = cc.spriteFrameCache;
+        var rankedFrame = "pvp_panel_" + rank + ".png";
+        var art = rank <= 3 && cache.getSpriteFrame(rankedFrame) ? "#" + rankedFrame : resPlist.pvp_panel;
+        var bg = NumUnit.initImage(this._board.width / 2, y, art, this._rowsLayer);
+        bg.setScale(Math.min((this._board.width - 42) / bg.width, (rowSpace - 7) / bg.height));
+        var middle = bg.height / 2;
+        var badge = "pvp_win_" + rank + ".png";
+        if (rank <= 3 && cache.getSpriteFrame(badge)) {
+            NumUnit.initImage(70, middle, resPlist.rank_floor, bg);
+            NumUnit.initImage(70, middle, "#" + badge, bg);
+        } else {
+            NumUnit.initLabelBMF(70, middle, bg, 30, rank, font.font_rank_fnt);
+        }
+
+        var icon = gamePlayer.getIcon(row.head_icon, true);
+        var frame = gamePlayer.getFrame(row.head_icon, true);
+        if (cache.getSpriteFrame(icon) && cache.getSpriteFrame(frame)) {
+            var portrait = NumUnit.initImageTwo(174, middle, "#" + icon, "#" + frame, bg);
+            portrait.setScale(0.66);
+        }
+
+        var name = row.name || LANSTR.nonameteam;
+        var namePlate = NumUnit.initImage(bg.width * 0.48, middle, resPlist.rank_name_floor, bg);
+        var nameText = NumUnit.initLabel(namePlate.width / 2, namePlate.height / 2 + 8, namePlate, 29, name, cc.color.WHITE);
+        if (nameText.width > namePlate.width - 30) nameText.setScale((namePlate.width - 30) / nameText.width);
+        if (row.level) NumUnit.initLabel(namePlate.width / 2, namePlate.height / 2 - 20, namePlate, 21, "Lv. " + row.level, cc.color(255, 220, 135));
+        var total = Math.max(0, Math.round(row.total_ms / 100));
+        var seconds = ((total % 600) / 10).toFixed(1);
+        var time = Math.floor(total / 600) + ":" + (Number(seconds) < 10 ? "0" : "") + seconds;
+        NumUnit.initLabel(bg.width - 98, middle, bg, 30, time, cc.color(255, 224, 139));
+    }
+});
+
+(function () {
+    if (typeof MopupRewardItem === "undefined") return;
+    var init = MopupRewardItem.prototype.init_data;
+    MopupRewardItem.prototype.init_data = function (reward) {
+        if (reward.type !== BOXDROPTYPE_COIN) return init.apply(this, arguments);
+        var icon = NumUnit.initImageTwo(0, 0, ConfigGoods2.getTexture(ConfigGoods2.PRICE_STONE),
+            "#item_frame_1.png", this, 2);
+        NumUnit.initLabel(icon.width - 20, 15, icon, 26, reward.amount, cc.color.WHITE);
+    };
+})();
+// Shinobi expedition rank - end
+
+
+// Shinobi animated avatar frames - begin
+(function () {
+    "use strict";
+    if (typeof cc === "undefined" || typeof Player === "undefined") return;
+    var definitions = {"302":{"path":"res/avatar_frames/animated-302.png","rects":[[1,1,250,250],[253,1,250,250],[505,1,250,250],[1,253,250,250],[253,253,250,250],[505,253,250,250],[1,505,250,250],[253,505,250,250],[505,505,250,250]],"sequence":[0,0,0,1,1,1,2,2,2,3,3,3,4,4,4,5,5,5,6,6,6,7,7,7,7,7,7,8,8,8,8,8,8],"rate":24},"303":{"path":"res/avatar_frames/animated-303.png","rects":[[1,1,216,168],[219,1,216,168],[437,1,216,168],[655,1,216,168],[873,1,216,168],[1,171,216,168],[219,171,216,168],[437,171,216,168],[655,171,216,168],[873,171,216,168],[1,341,216,168],[219,341,216,168],[437,341,216,168],[655,341,216,168],[873,341,216,168],[1,511,216,168],[219,511,216,168],[437,511,216,168],[655,511,216,168],[873,511,216,168]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19],"rate":24},"305":{"path":"res/avatar_frames/animated-304.png","rects":[[1,1,216,168],[219,1,216,168],[437,1,216,168],[655,1,216,168],[873,1,216,168],[1091,1,216,168],[1,171,216,168],[219,171,216,168],[437,171,216,168],[655,171,216,168],[873,171,216,168],[1091,171,216,168],[1,341,216,168],[219,341,216,168],[437,341,216,168],[655,341,216,168],[873,341,216,168],[1091,341,216,168],[1,511,216,168],[219,511,216,168],[437,511,216,168],[655,511,216,168],[873,511,216,168],[1091,511,216,168],[1,681,216,168],[219,681,216,168],[437,681,216,168],[655,681,216,168],[873,681,216,168],[1091,681,216,168],[1,851,216,168],[219,851,216,168],[437,851,216,168],[655,851,216,168],[873,851,216,168],[1091,851,216,168]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19,20,20,21,21,22,22,23,23,24,24,25,25,26,26,27,27,28,28,29,29,30,30,31,31,32,32,33,33,34,34,35,35],"rate":24},"306":{"path":"res/avatar_frames/animated-307.png","rects":[[1,1,216,249],[219,1,216,249],[437,1,216,249],[655,1,216,249],[873,1,216,249],[1,252,216,249],[219,252,216,249],[437,252,216,249],[655,252,216,249],[873,252,216,249],[1,503,216,249],[219,503,216,249],[437,503,216,249],[655,503,216,249],[873,503,216,249],[1,754,216,249],[219,754,216,249],[437,754,216,249],[655,754,216,249],[873,754,216,249]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19],"rate":24},"550":{"path":"res/avatar_frames/animated-901.png","rects":[[1,1,216,168],[219,1,216,168],[437,1,216,168],[655,1,216,168],[873,1,216,168],[1091,1,216,168],[1,171,216,168],[219,171,216,168],[437,171,216,168],[655,171,216,168],[873,171,216,168],[1091,171,216,168],[1,341,216,168],[219,341,216,168],[437,341,216,168],[655,341,216,168],[873,341,216,168],[1091,341,216,168],[1,511,216,168],[219,511,216,168],[437,511,216,168],[655,511,216,168],[873,511,216,168],[1091,511,216,168],[1,681,216,168],[219,681,216,168],[437,681,216,168],[655,681,216,168],[873,681,216,168],[1091,681,216,168]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19,20,20,21,21,22,22,23,23,24,24,25,25,26,26,27,27,28,28,29,29],"rate":24},"740":{"path":"res/avatar_frames/animated-740.png","rects":[[1,1,250,250],[253,1,250,250],[505,1,250,250],[757,1,250,250],[1,253,250,250],[253,253,250,250],[505,253,250,250],[757,253,250,250],[1,505,250,250],[253,505,250,250]],"sequence":[0,0,0,1,1,1,2,2,2,3,3,3,4,4,4,5,5,5,6,6,6,7,7,7,8,8,8,9,9,9],"rate":24}};
+    var animations = {};
+    var byKey = {};
+    function register(id) {
+        if (animations[id]) return animations[id];
+        var data = definitions[id];
+        var frames = data.rects.map(function (rect) {
+            return new cc.SpriteFrame(data.path, cc.rect(rect[0], rect[1], rect[2], rect[3]));
+        });
+        var first = frames[data.sequence[0]];
+        first._shinobiFrameId = id;
+        var item = typeof Config !== "undefined" && Config.item && Config.item[id];
+        var key = "item_" + (item && item.icon_id || id) + ".png";
+        byKey[key] = id;
+        cc.spriteFrameCache.addSpriteFrame(first, key);
+        animations[id] = { frames: frames, first: first, sequence: data.sequence, rate: data.rate };
+        return animations[id];
+    }
+    function registerAll() {
+        Object.keys(definitions).forEach(register);
+    }
+    var reset = Player.prototype.onReset;
+    Player.prototype.onReset = function () {
+        var result = reset.apply(this, arguments);
+        registerAll();
+        return result;
+    };
+    var getFrame = Player.prototype.getFrame;
+    Player.prototype.getFrame = function (icon) {
+        var id = Math.floor((icon || this.icon) / 100000);
+        if (definitions[id]) register(id);
+        return getFrame.apply(this, arguments);
+    };
+    var setFrame = cc.Sprite.prototype.setSpriteFrame;
+    function watch(sprite, frame) {
+        var id = typeof frame === "string" ? byKey[frame] : frame && frame._shinobiFrameId;
+        if (sprite._shinobiFrameTick) {
+            sprite.unschedule(sprite._shinobiFrameTick);
+            sprite._shinobiFrameTick = null;
+        }
+        if (!id) return;
+        var animation = register(id);
+        var elapsed = 0, current = animation.sequence[0];
+        var tick = function (dt) {
+            elapsed = (elapsed + dt) % (animation.sequence.length / animation.rate);
+            var next = animation.sequence[Math.floor(elapsed * animation.rate)];
+            if (next === current) return;
+            current = next;
+            setFrame.call(sprite, animation.frames[next]);
+        };
+        sprite._shinobiFrameTick = tick;
+        sprite.schedule(tick);
+    }
+    cc.Sprite.prototype.setSpriteFrame = function (frame) {
+        var result = setFrame.apply(this, arguments);
+        watch(this, frame);
+        return result;
+    };
+    var init = cc.Sprite.prototype.initWithSpriteFrame;
+    cc.Sprite.prototype.initWithSpriteFrame = function (frame) {
+        var result = init.apply(this, arguments);
+        if (result !== false && !this._shinobiFrameTick) watch(this, frame);
+        return result;
+    };
+    registerAll();
+    if (typeof Netty !== "undefined") {
+        var send = Netty.prototype.sendPackage;
+        Netty.prototype.sendPackage = function (command, args) {
+            if (command === "GetAllEvents") {
+                args = (args || []).slice();
+                if (args.indexOf("coin_exchange_v1") < 0) args.push("coin_exchange_v1");
+                return send.call(this, command, args);
+            }
+            var id = args && Number(args[1]);
+            if (command === "ReceivedEventAward" && id >= 15836008 && id <= 15836012 && args.length < 4) {
+                var request = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) + "-frame";
+                return send.call(this, command, [args[0], id, args[2] == null ? 1 : args[2], request]);
+            }
+            return send.apply(this, arguments);
+        };
+    }
+})();
+
+// Shinobi animated avatar frames - end
