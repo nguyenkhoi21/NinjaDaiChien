@@ -9625,18 +9625,21 @@ if (typeof ChatPrivateContentItemRender !== "undefined") ChatPrivateContentItemR
         });
     };
 
-    function nextFloor(current, view) {
+    function playFloor(current, view, floor) {
         if (run !== current) return;
-        var chapter = view._startId + current.floor + 1;
+        var progress = view._data;
+        if (!progress || progress.layer !== floor - 1 || progress.status !== 0)
+            return stop("Tự leo đã dừng vì tiến độ tháp đã thay đổi.");
+        var chapter = view._startId + floor;
         if (!Config.chapter[chapter]) return stop("Đã vượt hết tầng của độ khó này.");
         if (!Config.chapter_npc[chapter] || !Config.chapter_npc[chapter][current.difficulty])
             return stop("Tự leo đã dừng. Thiếu dữ liệu tầng kế tiếp.");
-        var formation = new NoEndEmbattleView(chapter, current.difficulty, current.floor);
+        var formation = new NoEndEmbattleView(chapter, current.difficulty, floor - 1);
         view.addChild(formation, 3);
         var heroes = formation.army_arr.map(function (unit) { return unit.hero.id; });
         if (heroes.join(",") !== current.heroes.join(","))
             return stop("Đội hình cũ không hợp lệ ở tầng này. Hãy chọn lại đội hình.");
-        current.floor++;
+        current.floor = floor;
         fight(current, formation);
     }
 
@@ -9669,7 +9672,7 @@ if (typeof ChatPrivateContentItemRender !== "undefined") ChatPrivateContentItemR
             view._data = data;
             view._bopen = view._isshow = true;
             view.commitData();
-            if (run === current) view.scheduleOnce(function () { nextFloor(current, view); }, 1);
+            if (run === current) view.scheduleOnce(function () { playFloor(current, view, current.floor + 1); }, 1);
         }, request);
         view._shinobiBoxRequest = request;
         view.scheduleOnce(timeout, 20);
@@ -9685,7 +9688,11 @@ if (typeof ChatPrivateContentItemRender !== "undefined") ChatPrivateContentItemR
         current.phase = "ready";
         current.view = this;
         stopButton(current, this, this._bg.x + 220, this._upone_btn.y + 70);
-        this.scheduleOnce(function () { claim(current, view); }, 0.4);
+        if (current.won) {
+            this.scheduleOnce(function () { claim(current, view); }, 0.4);
+        } else {
+            this.scheduleOnce(function () { playFloor(current, view, current.floor); }, 1);
+        }
     };
     var exitTower = towerProto.onExit;
     towerProto.onExit = function () {
@@ -9757,7 +9764,7 @@ if (typeof ChatPrivateContentItemRender !== "undefined") ChatPrivateContentItemR
         var current = run, panel = this;
         if (!current || current.phase !== "settling" || !this.bm ||
             this.bm.signCode !== current.battle.bmList[0].signCode) return;
-        if (!this.bm.result || result === Cache.FAIl) return stop("Tự leo đã dừng sau khi thua trận.");
+        current.won = Boolean(this.bm.result) && result !== Cache.FAIl;
         current.phase = "result";
         current.result = this;
         stopButton(current, this, WINSIZE.width - 150, 245);
