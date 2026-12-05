@@ -9998,3 +9998,107 @@ var ShinobiExpeditionRankView = BaseLayer.extend({
 })();
 
 // Shinobi animated avatar frames - end
+
+
+/* Mu stealth opacity. */
+(function () {
+    if (typeof FightDataManager === "undefined") return;
+    var proto = FightDataManager.prototype;
+    function apply(character, opaque) {
+        if (!character || !character.armature) return;
+        var body = character.armature;
+        if (!opaque) {
+            if (character._muBodyOpacity === undefined) character._muBodyOpacity = body.getOpacity();
+            if (body.setCascadeOpacityEnabled) body.setCascadeOpacityEnabled(true);
+            body.setOpacity(71);
+        } else if (character._muBodyOpacity !== undefined) {
+            body.setOpacity(character._muBodyOpacity);
+            delete character._muBodyOpacity;
+        }
+    }
+    var start = proto.onBuffStartHandler, end = proto.onBuffEndHandler;
+    proto.onBuffStartHandler = function(key, time, unit, skill) {
+        var result = start.apply(this, arguments);
+        if (skill && (skill.config ? skill.config.id : skill.id) == 47601) apply(this.getCharacterById(unit.id), false);
+        return result;
+    };
+    proto.onBuffEndHandler = function(key, time, unit, skill) {
+        var result = end.apply(this, arguments);
+        if (skill && (skill.config ? skill.config.id : skill.id) == 47601) apply(this.getCharacterById(unit.id), true);
+        return result;
+    };
+})();
+
+
+/* Mei ground effects. */
+(function() {
+    if (typeof FightDataManager === "undefined") return;
+    var proto = FightDataManager.prototype;
+    var start = proto.onBuffStartHandler, end = proto.onBuffEndHandler;
+    function idOf(skill) { return skill && (skill.config ? skill.config.id : skill.id); }
+    function isPool(id) { return id == 47451 || id == 47452; }
+    function layer() {
+        var scene = cc.director.getRunningScene();
+        return scene && scene.layer && scene.layer._animationDownLayer ? scene.layer : null;
+    }
+    proto.onBuffStartHandler = function(key, time, unit, skill) {
+        var id = idOf(skill);
+        if (!isPool(id)) return start.apply(this, arguments);
+        var stage = layer();
+        if (!stage) return;
+        var effects = stage._meiEffects || (stage._meiEffects = {});
+        var meta = skill.effects;
+        var slot = id + ":" + meta[0].buffStatus;
+        if (effects[slot]) stage.removeAnimation(effects[slot]);
+        var animation = SkillHelper.instance().getArmatureAnimation(id == 47451 ? 94451 : 94452, "effect");
+        if (!animation) return;
+        animation.setPosition(meta[0].buffEffVal, meta[1].buffEffVal - 65);
+        stage.addAnimation(animation, true);
+        juggler.add(animation);
+        animation.gotoAndPlay("effect");
+        effects[slot] = animation;
+    };
+    proto.onBuffEndHandler = function(key, time, unit, skill) {
+        var id = idOf(skill);
+        if (!isPool(id)) return end.apply(this, arguments);
+        var stage = layer();
+        if (!stage || !stage._meiEffects) return;
+        var slot = id + ":" + skill.effects[0].buffStatus;
+        var animation = stage._meiEffects[slot];
+        if (animation) stage.removeAnimation(animation);
+        delete stage._meiEffects[slot];
+    };
+})();
+
+
+/* Hiruzen elemental projectile visuals. */
+(function() {
+    if (typeof FightDataManager === "undefined") return;
+    var proto = FightDataManager.prototype, info = proto.getSkillEffectInfo, cast = proto.onCastHandler;
+    function elemental(id) { return id >= 47411 && id <= 47415; }
+    proto.getSkillEffectInfo = function(id) {
+        var effect = info.apply(this, arguments);
+        if (!effect || !elemental(id)) return effect;
+        // The handoff art is DragonBones, while the data rows use the original shuriken format.
+        var visual = Object.create(effect);
+        visual.fly_type = 1;
+        visual.hurt_type_1 = 1;
+        return visual;
+    };
+    proto.onCastHandler = function(key, time, unit, action) {
+        var id = action && action.skill && action.skill.config.id;
+        if (!elemental(id)) return cast.apply(this, arguments);
+        var character = this.getCharacterById(unit.id);
+        if (!character || !action.target ||
+            (typeof BattleVisualSettings !== "undefined" && BattleVisualSettings.reduced())) return;
+        var fx = this.getSkillEffectInfo(id);
+        if (!fx) return;
+        var direction = character.scaleX;
+        character.scaleX = action.target.getCurPosition().x >= character.getPosition().x ? 1 : -1;
+        try {
+            SkillHelper.instance().playFlyEffect(fx, character, action);
+        } finally {
+            character.scaleX = direction;
+        }
+    };
+})();
