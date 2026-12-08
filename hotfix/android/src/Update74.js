@@ -17513,3 +17513,66 @@ var FourHeroTalents = {
 };
 }
 /* End client talent battle engine. */
+
+// Shinobi net zip - begin
+// Giải nén gói tin lớn từ server (server chỉ nén khi client đã báo "ClientCaps zip1").
+(function () {
+    if (typeof Netty === "undefined" || !Netty.prototype || Netty.prototype.__shinobiZip) return;
+    if (typeof pako === "undefined" || !pako || typeof pako.inflateRaw !== "function" || typeof Uint8Array === "undefined") return;
+    var P = Netty.prototype;
+    P.__shinobiZip = true;
+    var ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    var MAP = new Uint8Array(256);
+    for (var i = 0; i < 64; i++) MAP[ABC.charCodeAt(i)] = i;
+    function fromBase64(s, start) {
+        var len = s.length, pad = 0;
+        if (s.charCodeAt(len - 1) === 61) pad++;
+        if (s.charCodeAt(len - 2) === 61) pad++;
+        var n = ((len - start) * 3 >> 2) - pad, out = new Uint8Array(n), o = 0;
+        for (var k = start; k < len; k += 4) {
+            var v = (MAP[s.charCodeAt(k)] << 18) | (MAP[s.charCodeAt(k + 1)] << 12) |
+                (MAP[s.charCodeAt(k + 2)] << 6) | MAP[s.charCodeAt(k + 3)];
+            if (o < n) out[o++] = (v >> 16) & 255;
+            if (o < n) out[o++] = (v >> 8) & 255;
+            if (o < n) out[o++] = v & 255;
+        }
+        return out;
+    }
+    function push(text) {
+        var n = Netty.shared();
+        n._cachebuffs = [n._cachebuffs, text].join("");
+        n.generateCommand();
+    }
+    var recv = P.nettyDidRecieveData;
+    P.nettyDidRecieveData = function (event) {
+        var data = event && event.data;
+        if (typeof data === "string" && data.length > 4 && data.charCodeAt(0) === 126 && data.substring(0, 4) === "~Z1~") {
+            var text;
+            try {
+                text = pako.inflateRaw(fromBase64(data, 4), { to: "string" });
+            } catch (e) {
+                cc.log("Không giải nén được gói tin từ server");
+                if (typeof Loading !== "undefined" && Loading.remove) Loading.remove();
+                Netty.shared().disconnect();
+                return;
+            }
+            push(text);
+            return;
+        }
+        // Gói lớn: bỏ cc.log in toàn bộ nội dung (rất chậm với replay vài MB).
+        if (typeof data === "string" && data.length > 8192) {
+            push(data);
+            return;
+        }
+        return recv.apply(this, arguments);
+    };
+    var connected = P.nettyDidConnected;
+    P.nettyDidConnected = function () {
+        try {
+            var s = Netty.shared()._socket;
+            if (s && s.readyState === 1) s.send("{\"func_name\":\"ClientCaps\",\"params\":[\"zip1\"]}");
+        } catch (e) { }
+        return connected.apply(this, arguments);
+    };
+})();
+// Shinobi net zip - end
