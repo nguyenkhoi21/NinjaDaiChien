@@ -17576,3 +17576,1015 @@ var FourHeroTalents = {
     };
 })();
 // Shinobi net zip - end
+
+// Shinobi UI v2 (Battle Pass + Raid Boss) - begin
+(function () {
+    var V2 = {
+        plist: "res/ui_v2/ui_v2.plist",
+        loaded: false,
+        ensure: function () {
+            if (this.loaded) return true;
+            try { cc.spriteFrameCache.addSpriteFrames(this.plist); this.loaded = !!cc.spriteFrameCache.getSpriteFrame("v2_tile.png"); } catch (e) { this.loaded = false; }
+            return this.loaded;
+        },
+        col: function (c) { return c && c.r !== undefined ? c : cc.color(c[0], c[1], c[2], c[3] === undefined ? 255 : c[3]); },
+        spr: function (parent, res, x, y, w, h, stretch) {
+            var n = null;
+            try { n = cc.Sprite.create(res); } catch (e) { n = null; }
+            if (!n) return null;
+            n.setPosition(x, y);
+            var s = n.getContentSize();
+            if (w && h) {
+                if (stretch) { n.setScaleX(w / s.width); n.setScaleY(h / s.height); }
+                else n.setScale(Math.min(w / s.width, h / s.height));
+            } else if (w) n.setScale(w / s.width);
+            parent.addChild(n);
+            return n;
+        },
+        s9: function (parent, frame, cap, x, y, w, h, opacity) {
+            var n = null;
+            try { n = cc.Scale9Sprite.createWithSpriteFrameName(frame, cap); } catch (e) { n = null; }
+            if (!n) return null;
+            n.setContentSize(cc.size(w, h));
+            n.setAnchorPoint(0, 0);
+            n.setPosition(x, y);
+            if (opacity !== undefined) n.setOpacity(opacity);
+            parent.addChild(n);
+            return n;
+        },
+        // Dark rounded tile used for cards and rows.
+        tile: function (parent, x, y, w, h, opacity) { return this.s9(parent, "v2_tile.png", cc.rect(24, 24, 149, 123), x, y, w, h, opacity); },
+        panel: function (parent, x, y, w, h) { return this.s9(parent, "v2_war_floor.png", cc.rect(60, 60, 720, 450), x, y, w, h); },
+        txt: function (parent, text, x, y, size, color, align, stroke, maxW) {
+            var l = cc.LabelTTF.create(String(text), "Arial", size || 16);
+            l.setColor(this.col(color || [255, 244, 220]));
+            l.setAnchorPoint(align === "left" ? 0 : (align === "right" ? 1 : 0.5), 0.5);
+            l.setPosition(x, y);
+            if (stroke !== false && l.enableStroke) l.enableStroke(this.col(stroke || [38, 16, 8]), size >= 20 ? 3 : 2);
+            if (maxW && l.getContentSize().width > maxW) l.setScale(maxW / l.getContentSize().width);
+            parent.addChild(l);
+            return l;
+        },
+        // Image button from the shared UI atlas. kind: yellow | blue | orange | small | arrow_left | arrow_right | close
+        btn: function (parent, kind, label, x, y, w, h, fn, target, opts) {
+            opts = opts || {};
+            var map = {
+                yellow: [UiRes.button_yellow_up, UiRes.button_yellow_down],
+                blue: [UiRes.button_blue_up, UiRes.button_blue_down],
+                orange: [UiRes.button_middle_up, UiRes.button_middle_down],
+                small: [UiRes.button_small_up, UiRes.button_small_down],
+                small_blue: [UiRes.button_small_blue_up, UiRes.button_small_blue_down],
+                arrow_left: [UiRes.button_arrow_left, UiRes.button_arrow_left],
+                arrow_right: [UiRes.button_arrow_right, UiRes.button_arrow_right],
+                close: [UiRes.button_close_up, UiRes.button_close_down],
+                plaque: ["#v2_plaque.png", "#v2_plaque_on.png"],
+                plaque_on: ["#v2_plaque_on.png", "#v2_plaque_on.png"]
+            };
+            var r = map[kind] || map.orange;
+            var item = new cc.MenuItemImage(r[0], r[1], function () { if (fn) fn.call(target); }, target);
+            var s = item.getContentSize();
+            if (w && h) { item.setScaleX(w / s.width); item.setScaleY(h / s.height); }
+            else if (w) item.setScale(w / s.width);
+            var menu = cc.Menu.create(item);
+            menu.setPosition(x, y);
+            parent.addChild(menu, opts.z || 0);
+            var label_ = null;
+            if (label) {
+                var stroke = opts.stroke || (kind === "blue" || kind === "small_blue" ? [11, 80, 110] : [110, 50, 8]);
+                label_ = this.txt(parent, label, x, y + (opts.dy || 0), opts.size || 18, opts.color || [255, 250, 232], null, stroke, (w || s.width) - 16);
+                label_.setLocalZOrder((opts.z || 0) + 1);
+            }
+            if (opts.dim) item.setColor(cc.color(185, 160, 135));
+            if (opts.disabled) {
+                item.setEnabled(false);
+                item.setColor(cc.color(120, 120, 120));
+                if (label_) label_.setColor(cc.color(170, 170, 170));
+            }
+            return item;
+        },
+        bar: function (parent, x, y, w, h, ratio, from, to) {
+            ratio = Math.max(0, Math.min(1, ratio || 0));
+            var frame = this.s9(parent, "v2_plan_bg.png", cc.rect(18, 12, 178, 17), x - 4, y - 4, w + 8, h + 8);
+            if (!frame) { var back = cc.LayerColor.create(cc.color(12, 6, 4, 235), w, h); back.setPosition(x, y); parent.addChild(back); }
+            if (ratio > 0) {
+                var fw = Math.max(h, w * ratio);
+                var fill = cc.LayerGradient.create(this.col(from || [255, 214, 92]), this.col(to || [214, 104, 22]), cc.p(0, -1));
+                fill.setContentSize(cc.size(fw, h)); fill.setPosition(x, y); parent.addChild(fill);
+                var shine = cc.LayerColor.create(cc.color(255, 255, 255, 70), fw, Math.max(1, Math.floor(h / 3)));
+                shine.setPosition(x, y + h - shine.getContentSize().height); parent.addChild(shine);
+            }
+            return frame;
+        },
+        dot: function (parent, x, y, r, fill, line) {
+            var d = cc.DrawNode.create();
+            d.drawDot(cc.p(0, 0), r, this.col(line || [60, 30, 12]));
+            d.drawDot(cc.p(0, 0), r - 2, this.col(fill));
+            d.setPosition(x, y);
+            parent.addChild(d);
+            return d;
+        },
+        glow: function (parent, x, y, w, h, color) {
+            var d = cc.DrawNode.create(), c = color || [255, 205, 80];
+            for (var i = 0; i < 4; i++) {
+                var g = 10 - i * 2.5;
+                d.drawPoly([cc.p(x - g, y - g), cc.p(x + w + g, y - g), cc.p(x + w + g, y + h + g), cc.p(x - g, y + h + g)], cc.color(c[0], c[1], c[2], 22 + i * 14), 0, cc.color(0, 0, 0, 0));
+            }
+            parent.addChild(d);
+            try { d.runAction(cc.repeatForever(cc.sequence(cc.fadeTo(0.7, 110), cc.fadeTo(0.7, 255)))); } catch (e) {}
+            return d;
+        },
+        badge: function (parent, x, y, n) {
+            if (!n) return;
+            this.dot(parent, x, y, 13, [214, 30, 24], [255, 236, 190]);
+            this.txt(parent, n > 99 ? "99+" : n, x, y, 14, [255, 255, 255], null, [90, 0, 0]);
+        },
+        // Invisible tap area covering a rect (bottom-left x,y).
+        hit: function (parent, x, y, w, h, fn, target) {
+            var item = new cc.MenuItemImage(UiRes.button_small_up, UiRes.button_small_down, function () { fn.call(target); }, target);
+            var s = item.getContentSize();
+            item.setScaleX(w / s.width); item.setScaleY(h / s.height); item.setOpacity(0);
+            var m = cc.Menu.create(item); m.setPosition(x + w / 2, y + h / 2); parent.addChild(m, 50);
+            return item;
+        },
+        itemIcon: function (reward) {
+            if (!reward) return null;
+            if (reward.kind === "sp") return UiRes.icon_sp_big;
+            try { var cfg = Config.item[reward.itemId]; if (cfg && cfg.icon_id) return "#item_" + cfg.icon_id + ".jpg"; } catch (e) {}
+            return null;
+        },
+        fmt: function (n) { n = Math.floor(Number(n) || 0); return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "."); }
+    };
+    if (typeof window !== "undefined") window.ShinobiUIV2 = V2;
+    else if (typeof globalThis !== "undefined") globalThis.ShinobiUIV2 = V2;
+
+    // ============================== BATTLE PASS ==============================
+    if (typeof BattlePassDevView !== "undefined") (function () {
+        var view = BattlePassDevView.prototype;
+        var W = 1136, H = 640;
+        var GOLD = [255, 216, 96], CREAM = [255, 244, 222], MUTED = [214, 190, 160], CYAN = [150, 228, 250];
+
+        view.claimable = function (d) {
+            var n = 0, first = 0;
+            for (var t = 1; t <= d.tiers.length; t++) {
+                var lanes = d.premium ? ["free", "premium"] : ["free"];
+                for (var k = 0; k < lanes.length; k++) {
+                    if (t <= d.level && !this.isClaimed(d, t, lanes[k])) { n++; if (!first) first = t; }
+                }
+            }
+            return {count: n, first: first};
+        };
+        view.isClaimed = function (d, tier, track) {
+            for (var c = 0; c < d.claims.length; c++) if (d.claims[c].tier === tier && d.claims[c].track === track) return true;
+            return false;
+        };
+        view.render = function () {
+            if (this._root) this._root.removeFromParent(true);
+            var hasArt = V2.ensure();
+            var scale = Math.min((WINSIZE.width - 8) / W, (WINSIZE.height - 4) / H);
+            var root = cc.Node.create();
+            root.setContentSize(cc.size(W, H));
+            root.setAnchorPoint(0.5, 0.5);
+            root.setPosition(WINSIZE.width / 2, WINSIZE.height / 2);
+            root.setScale(scale);
+            this.addChild(root);
+            this._root = root;
+
+            var d = this._data;
+            if (d && !this._pageAuto) {
+                var cl = this.claimable(d);
+                this._page = Math.max(0, Math.min(5, Math.floor(((cl.first || Math.min(30, d.level + 1)) - 1) / 5)));
+                this._pageAuto = true;
+            }
+
+            // Season artwork inside the gate, toned down so text stays readable.
+            var art = V2.spr(root, "res/battlepass_dev/background.png", 566, 318, 800, 460, true);
+            if (art) art.setOpacity(255);
+            var shade = cc.LayerGradient.create(cc.color(16, 5, 3, 225), cc.color(40, 10, 6, 120), cc.p(0, 1));
+            shade.setContentSize(cc.size(796, 456)); shade.setPosition(168, 90); root.addChild(shade);
+            if (hasArt) V2.spr(root, "#v2_torii.png", 568, 320, 1136, 640, true);
+
+            // Title plaque and close
+            V2.txt(root, "HÀNH TRÌNH NHẪN GIẢ", 568, 568, 26, [255, 226, 130], null, [70, 18, 6]);
+            V2.btn(root, "close", null, 1052, 584, 58, 58, function () { this.removeFromParent(true); }, this);
+
+            // Tabs
+            var tabs = [["rewards", "PHẦN THƯỞNG"], ["missions", "NHIỆM VỤ NGÀY"]];
+            for (var i = 0; i < tabs.length; i++) (function (key, title, idx, self) {
+                var on = self._tab === key;
+                V2.btn(root, on ? "yellow" : "small", title, 270 + idx * 168, 503, 160, 46, function () { if (self._tab !== key) { self._tab = key; self.render(); } }, self,
+                    {size: 16, color: on ? [255, 250, 230] : [225, 205, 175], stroke: on ? [120, 56, 6] : [70, 30, 8], dim: !on});
+            })(tabs[i][0], tabs[i][1], i, this);
+
+            if (d && d.season) {
+                var days = Math.max(0, Math.ceil((d.season.end - d.now) / 86400000));
+                V2.txt(root, (d.season.subtitle || "") + " · " + (d.season.name || ""), 946, 512, 16, GOLD, "right");
+                V2.txt(root, "Còn " + days + " ngày", 946, 491, 13, MUTED, "right");
+            }
+
+            this.renderSide(root, d);
+            if (!d) {
+                V2.txt(root, this._message || "Đang tải Battle Pass…", 675, 300, 20, MUTED);
+                return;
+            }
+            if (this._tab === "missions") this.renderMissions(root, d); else this.renderRewards(root, d);
+
+            if (this._pending || this._message) {
+                V2.txt(root, this._pending ? "Đang xử lý…" : this._message, 568, 64, 15, [255, 214, 140]);
+            }
+        };
+
+        // Left column: premium card, level and EXP.
+        view.renderSide = function (root, d) {
+            var cx = 280;
+            V2.tile(root, 184, 96, 192, 380, 235);
+            // Season artwork card
+            var art = V2.spr(root, "res/battlepass_dev/season_fire_legacy.png", cx, 404, 176, 132);
+            V2.spr(root, "#item_frame_5.png", cx, 404, 182, 138, true);
+            V2.s9(root, "v2_text_di.png", cc.rect(20, 8, 120, 24), cx - 88, 336, 176, 26);
+            if (d && d.premium) V2.txt(root, "CAO CẤP ĐÃ MỞ", cx, 349, 14, [150, 255, 170], null, [10, 50, 20]);
+            else V2.txt(root, "CHƯA MỞ CAO CẤP", cx, 349, 13, [255, 206, 120], null, [60, 20, 4]);
+
+            var level = d ? d.level : 0, per = d ? (d.season.xpPerLevel || 290) : 290, xp = d ? d.xp : 0;
+            var max = d ? d.season.levels || 30 : 30, full = level >= max;
+            // Level medal
+            V2.dot(root, cx - 52, 278, 36, [70, 24, 10], [255, 206, 90]);
+            V2.dot(root, cx - 52, 278, 30, [120, 38, 14], [180, 90, 30]);
+            V2.txt(root, "CẤP", cx - 52, 298, 11, [255, 220, 150], null, [60, 16, 4]);
+            V2.txt(root, level, cx - 52, 274, 32, [255, 232, 130], null, [80, 24, 4]);
+            V2.txt(root, full ? "ĐÃ TỐI ĐA" : "Lên cấp " + (level + 1), cx - 8, 296, 13, CYAN, "left");
+            V2.bar(root, cx - 8, 266, 90, 12, full ? 1 : (xp % per) / per);
+            V2.txt(root, full ? "30 / 30 cấp" : (xp % per) + " / " + per + " EXP", cx - 8, 248, 12, MUTED, "left");
+
+            var uses = d && d.entitlements ? d.entitlements.xp_uses : 0;
+            V2.btn(root, "blue", "+500 EXP", cx, 190, 160, 46, function () { this.purchase("xp"); }, this, {size: 17, disabled: full});
+            if (uses) V2.badge(root, cx + 74, 208, uses);
+            if (d && d.premium) V2.txt(root, "Nhận đủ quà 2 hàng mỗi cấp", cx, 132, 13, [150, 240, 170]);
+            else V2.btn(root, "yellow", "MỞ CAO CẤP", cx, 134, 160, 48, function () { this.purchase("premium"); }, this, {size: 17});
+        };
+
+        view.renderRewards = function (root, d) {
+            var level = d.level, start = this._page * 5;
+            var x0 = 466, step = 96, lineY = 452;
+            // Lane labels
+            V2.s9(root, "aboard_explain_small.png", cc.rect(12, 12, 26, 26), 392, 304, 60, 110);
+            V2.txt(root, "MIỄN\nPHÍ", 422, 359, 14, CYAN, null, [8, 40, 60]);
+            V2.s9(root, "v2_small_plaque.png", cc.rect(20, 14, 98, 15), 392, 166, 60, 110);
+            V2.txt(root, "CAO\nCẤP", 422, 221, 14, GOLD, null, [70, 26, 4]);
+
+            // Progress line across the page
+            var line = cc.LayerColor.create(cc.color(30, 12, 8, 255), step * 5 - 20, 8);
+            line.setPosition(x0 + 10, lineY - 4); root.addChild(line);
+            var reached = Math.max(0, Math.min(5, level - start));
+            if (reached > 0) {
+                var fill = cc.LayerGradient.create(cc.color(255, 220, 100), cc.color(220, 120, 30), cc.p(0, -1));
+                fill.setContentSize(cc.size(Math.min(step * 5 - 20, (reached - 0.5) * step), 6)); fill.setPosition(x0 + 10, lineY - 3); root.addChild(fill);
+            }
+            for (var i = 0; i < 5; i++) {
+                var tier = start + i + 1, cx = x0 + step / 2 + i * step, ok = tier <= level, mile = tier % 10 === 0;
+                V2.dot(root, cx, lineY, mile ? 17 : 15, ok ? [255, 206, 74] : [52, 34, 26], ok ? [120, 54, 8] : [120, 92, 62]);
+                V2.txt(root, tier, cx, lineY, mile ? 15 : 14, ok ? [70, 26, 0] : [200, 176, 146], null, false);
+                this.rewardSlot(root, d, tier, "free", cx, 372);
+                this.rewardSlot(root, d, tier, "premium", cx, 236);
+            }
+
+            // Footer: pager + claim all
+            V2.btn(root, "arrow_left", null, 486, 118, 44, 40, function () { if (this._page > 0) { this._page--; this.render(); } }, this, {disabled: this._page <= 0});
+            for (var p = 0; p < 6; p++) V2.dot(root, 532 + p * 18, 118, p === this._page ? 6 : 4, p === this._page ? [255, 214, 90] : [110, 80, 60], [40, 16, 6]);
+            V2.btn(root, "arrow_right", null, 662, 118, 44, 40, function () { if (this._page < 5) { this._page++; this.render(); } }, this, {disabled: this._page >= 5});
+            var cl = this.claimable(d);
+            V2.btn(root, "yellow", "NHẬN TẤT CẢ", 856, 118, 170, 50, function () { this.request("BattlePassClaim", [1, "all"]); }, this, {size: 18, disabled: !cl.count});
+            V2.badge(root, 934, 138, cl.count);
+        };
+
+        view.rewardSlot = function (root, d, tier, track, cx, cy) {
+            var premium = track === "premium", reward = d.tiers[tier - 1][track];
+            var claimed = this.isClaimed(d, tier, track);
+            var lockedPremium = premium && !d.premium;
+            var ready = tier <= d.level && !lockedPremium && !claimed;
+            var size = 78, x = cx - size / 2, y = cy - size / 2 + 8;
+            if (ready) V2.glow(root, x, y, size, size, premium ? [255, 190, 60] : [120, 220, 255]);
+            V2.tile(root, x, y, size, size, 255);
+            var icon = V2.itemIcon(reward), sp = icon ? V2.spr(root, icon, cx, y + size / 2, size - 22, size - 22) : null;
+            var frame = V2.spr(root, tier % 10 === 0 ? "#item_frame_6.png" : (premium ? "#item_frame_5.png" : "#item_frame_3.png"), cx, y + size / 2, size + 4, size + 4, true);
+            if (reward && reward.amount > 1) V2.txt(root, "x" + V2.fmt(reward.amount), x + size - 6, y + 12, 14, [255, 255, 255], "right", [20, 10, 4]);
+            var dim = claimed || (!ready && (lockedPremium || tier > d.level));
+            if (dim) { if (sp) sp.setColor(cc.color(120, 110, 100)); if (frame) frame.setColor(cc.color(150, 140, 130)); }
+            if (lockedPremium) V2.spr(root, "#v2_lock.png", x + size - 10, y + size - 10, 26, 26);
+            var name = reward ? reward.name : "";
+            if (claimed) {
+                V2.spr(root, "#icon_tf_choosed.png", cx, y + size / 2 + 2, 44, 44);
+                V2.txt(root, "Đã nhận", cx, y - 16, 13, [150, 230, 150]);
+            } else if (ready) {
+                V2.btn(root, "yellow", "NHẬN", cx, y - 18, 74, 30, function () { this.request("BattlePassClaim", [tier, track]); }, this, {size: 14});
+            } else {
+                V2.txt(root, name, cx, y - 16, 12, lockedPremium ? [220, 170, 90] : MUTED, null, null, 92);
+            }
+        };
+
+        view.renderMissions = function (root, d) {
+            var list = d.missions || [], total = 0, got = 0;
+            for (var i = 0; i < list.length; i++) { total += list[i].xp; if (list[i].completed) got += list[i].xp; }
+            V2.txt(root, "Hôm nay: " + got + " / " + total + " EXP", 398, 462, 16, GOLD, "left");
+            V2.txt(root, "Làm mới lúc 00:00 mỗi ngày", 610, 462, 12, MUTED, "left");
+            V2.btn(root, "small_blue", "LÀM MỚI", 892, 462, 104, 34, function () { this.request("BattlePassInfo", []); }, this, {size: 13});
+            var sw = 556, sh = 340;
+            var scroll = ccui.ScrollView.create();
+            scroll.setDirection(ccui.ScrollView.DIR_VERTICAL);
+            scroll.setTouchEnabled(true);
+            scroll.setBounceEnabled(true);
+            if (scroll.setClippingType && ccui.Layout && ccui.Layout.CLIPPING_SCISSOR) scroll.setClippingType(ccui.Layout.CLIPPING_SCISSOR);
+            scroll.setClippingEnabled(true);
+            scroll.setSize(cc.size(sw, sh));
+            scroll.setPosition(392, 98);
+            root.addChild(scroll);
+            var rowH = 62, gap = 6, inner = Math.max(sh, list.length * (rowH + gap));
+            scroll.setInnerContainerSize(cc.size(sw, inner));
+            for (var j = 0; j < list.length; j++) {
+                var m = list[j], y = inner - (j + 1) * (rowH + gap) + gap / 2;
+                var row = V2.tile(scroll, 0, y, sw - 4, rowH, m.completed ? 255 : 235);
+                if (m.completed && row) row.setColor(cc.color(190, 255, 200));
+                V2.spr(scroll, "#icon_exp.png", 34, y + rowH / 2, 44, 30);
+                V2.txt(scroll, m.name, 64, y + 42, 16, m.completed ? [255, 230, 120] : CREAM, "left", null, 230);
+                V2.txt(scroll, m.description, 64, y + 19, 12, MUTED, "left", null, 230);
+                V2.bar(scroll, 312, y + 24, 110, 12, m.target ? m.progress / m.target : 0, m.completed ? [150, 240, 140] : [120, 210, 255], m.completed ? [40, 150, 60] : [30, 110, 200]);
+                V2.txt(scroll, m.progress + " / " + m.target, 367, y + 46, 12, m.completed ? [160, 240, 160] : CYAN);
+                V2.txt(scroll, "+" + m.xp, 474, y + rowH / 2, 18, GOLD, "right");
+                if (m.completed) V2.spr(scroll, "#icon_tf_choosed.png", 516, y + rowH / 2, 38, 38);
+                else V2.txt(scroll, "EXP", 486, y + rowH / 2, 12, MUTED, "left");
+            }
+        };
+    })();
+
+    // ============================== RAID BOSS ==============================
+    if (typeof RaidTeamView !== "undefined") (function () {
+        var P = RaidTeamView.prototype;
+        var GOLD = [255, 218, 120], CREAM = [244, 232, 206], MUTED = [200, 186, 160], PURPLE = [226, 168, 255], GREEN = [146, 232, 160], RED = [255, 150, 110];
+        var DIFF = {5: [170, 230, 255], 1: [150, 235, 150], 2: [255, 226, 120], 3: [255, 160, 90], 4: [255, 96, 110]};
+
+        // Fallbacks in case the packaged client predates these helpers.
+        if (!P.image) P.image = function (parent, res, x, y, w, h) { return V2.spr(parent, res, x, y, w, h); };
+        if (!P.bossChoices) P.bossChoices = function () { return this._data && this._data.bosses && this._data.bosses.length ? this._data.bosses : RaidTeam.bossCatalog; };
+        if (!P.bossInfo) P.bossInfo = function (id) { var l = this.bossChoices(); for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return l[0]; };
+        if (!P.heroName) P.heroName = function (id) { var h = Config.hero[id]; return h && h.name ? h.name : "Ninja " + id; };
+        if (!P.portrait) P.portrait = function (parent, id, quality, x, y, size, dark) {
+            if (!id) return; var h = Config.hero[id]; if (!h) return;
+            var p = V2.spr(parent, "#head_" + h.icon + ".jpg", x, y, size, size); if (dark && p) p.setColor(cc.color(173, 100, 218));
+            V2.spr(parent, "#head_quality_" + Math.max(1, Math.min(quality || 1, 25)) + ".png", x, y, size + 8, size + 8);
+        };
+        if (!P.roomReady) P.roomReady = function () { var r = this._data && this._data.room; return !!(r && (r.state === "waiting" || r.state === "replay")); };
+        if (!P.openHeroPicker) P.openHeroPicker = function () {
+            var heroes = gamePlayer.getHeros || [], r = this._data && this._data.room; if (!heroes.length || !r) return;
+            var cur = 0; for (var i = 0; i < r.members.length; i++) if (r.members[i].playerId === gamePlayer.id) cur = r.members[i].heroId;
+            var idx = 0; for (var j = 0; j < heroes.length; j++) if (heroes[j].id === cur) idx = j + 1;
+            this.requestRaid("RaidSelect", [heroes[idx % heroes.length].id]);
+        };
+        if (!P.kickMember) P.kickMember = function (m) { var r = this._data.room; this.requestRaid("RaidLeave", [m.playerId, r.code, r.raidId]); };
+        if (!P.nextRaid) P.nextRaid = function () { var r = this._data && this._data.room; if (r) this.requestRaid("RaidStart", ["reset", r.raidId]); };
+
+        var baseExit = P.onExit;
+        P.onExit = function () { this.clearModels && this.clearModels(); if (baseExit) return baseExit.apply(this, arguments); };
+
+        P.txt = function (root, text, x, y, size, color) {
+            var c = color && color.r !== undefined ? [color.r, color.g, color.b] : (color || CREAM);
+            return V2.txt(root, text, x, y, size || 18, c);
+        };
+        P.rim = function () { return null; };
+        P.stage = function (host) {
+            V2.ensure();
+            var root = new cc.Node();
+            root.setContentSize(cc.size(1080, 610));
+            root.setAnchorPoint(0.5, 0.5);
+            root.setPosition(cc.winSize.width / 2, cc.winSize.height / 2);
+            root.setScale(Math.min(cc.winSize.width / 1110, cc.winSize.height / 630));
+            (host || this).addChild(root);
+            var bg = V2.spr(root, "res/background/bg_1001.jpg", 540, 305, 1040, 570, true);
+            var shade = cc.LayerGradient.create(cc.color(26, 8, 40, 240), cc.color(12, 6, 18, 225), cc.p(0, 1));
+            shade.setContentSize(cc.size(1040, 572)); shade.setPosition(20, 18); root.addChild(shade);
+            if (!V2.panel(root, 0, 0, 1080, 610)) {
+                var fb = cc.LayerColor.create(cc.color(28, 18, 22, 255), 1080, 610); root.addChild(fb, -1);
+            }
+            return root;
+        };
+        // Compatible with the picker: returns a node whose origin is its bottom-left corner.
+        P.panel = function (parent, x, y, w, h, color, active) {
+            var n = new cc.Node();
+            n.setContentSize(cc.size(w, h));
+            n.setPosition(x, y);
+            parent.addChild(n);
+            var t = V2.tile(n, 0, 0, w, h, active ? 255 : 240);
+            if (t && color && color.r !== undefined && (color.r > 45 || color.g > 45)) t.setColor(cc.color(Math.min(255, 150 + color.r * 2), Math.min(255, 150 + color.g * 2), Math.min(255, 150 + color.b * 2)));
+            if (active) {
+                var g = cc.DrawNode.create(), gc = [255, 196, 80];
+                for (var gi = 0; gi < 3; gi++) { var e = 7 - gi * 2.5; g.drawPoly([cc.p(-e, -e), cc.p(w + e, -e), cc.p(w + e, h + e), cc.p(-e, h + e)], cc.color(gc[0], gc[1], gc[2], 26 + gi * 18), 0, cc.color(0, 0, 0, 0)); }
+                n.addChild(g, -1);
+                var fillIn = cc.LayerColor.create(cc.color(30, 20, 12, 255), w - 6, h - 6); fillIn.setPosition(3, 3); n.addChild(fillIn, -1);
+                var b = cc.DrawNode.create();
+                b.drawPoly([cc.p(1, 1), cc.p(w - 1, 1), cc.p(w - 1, h - 1), cc.p(1, h - 1)], cc.color(0, 0, 0, 0), 1.2, cc.color(40, 18, 6, 255));
+                b.drawPoly([cc.p(3.5, 3.5), cc.p(w - 3.5, 3.5), cc.p(w - 3.5, h - 3.5), cc.p(3.5, h - 3.5)], cc.color(0, 0, 0, 0), 1.6, cc.color(255, 210, 110, 255));
+                var k = Math.min(16, w / 5, h / 5);
+                for (var ci = 0; ci < 4; ci++) {
+                    var cx = ci % 2 ? w - 3.5 : 3.5, cy = ci < 2 ? 3.5 : h - 3.5, dx = ci % 2 ? -1 : 1, dy = ci < 2 ? 1 : -1;
+                    b.drawPoly([cc.p(cx + dx * k, cy), cc.p(cx, cy), cc.p(cx, cy + dy * k)], cc.color(0, 0, 0, 0), 2.6, cc.color(255, 236, 160, 255), true);
+                }
+                n.addChild(b, 5);
+            }
+            return n;
+        };
+        P.action = function (parent, text, x, y, callback, enabled, w, h) {
+            var kind = /BẮT ĐẦU|ĐÁNH TIẾP|TẠO PHÒNG|XÁC NHẬN|VÀO PHÒNG/.test(text) ? "yellow" : (/RỜI|HỦY|MỜI RA/.test(text) ? "small" : "orange");
+            if (h && h < 32) kind = "small";
+            return V2.btn(parent, kind, text, x, y, w || 180, h || 50, callback, this, {size: h && h < 32 ? 12 : 18, disabled: enabled === false});
+        };
+        P.chip = function (root, x, y, w, icon, text, color) {
+            V2.s9(root, "v2_text_di.png", cc.rect(20, 8, 120, 24), x - w / 2, y - 17, w, 34);
+            if (icon) V2.spr(root, icon, x - w / 2 + 22, y, 32, 32);
+            V2.txt(root, text, x + (icon ? 14 : 0), y, 16, color || CREAM, null, null, w - 50);
+        };
+        P.header = function (root, d, r) {
+            V2.spr(root, "#v2_war_title.png", 540, 578, 440, 84, true);
+            V2.txt(root, "RAID BOSS · HỢP CHIẾN", 540, 584, 26, [255, 232, 160], null, [80, 10, 6]);
+            V2.btn(root, "close", null, 1040, 572, 56, 56, function () { this.removeFromParent(true); }, this);
+            var boss = this.bossInfo(r ? r.bossId : this._bossId);
+            var reward = r && typeof r.rewardPreview === "number" ? r.rewardPreview : boss.reward;
+            var rewardSource = r || (d && d.rules);
+            var rid = Number(rewardSource && (rewardSource.rewardItemId || rewardSource.candyId) || 10210);
+            this.chip(root, 170, 520, 230, V2.itemIcon({itemId: 10410}), "Chìa khóa sắt: " + (d ? d.keyCount : 0), d && d.keyCount ? CREAM : RED);
+            this.chip(root, 910, 520, 260, V2.itemIcon({itemId: rid}), "Thắng: " + reward + " " + RaidTeam.rewardName(rewardSource) + " / người", GOLD);
+            V2.txt(root, "2–5 người · mỗi người góp 1 ninja · 1 chìa/người/trận", 540, 524, 14, MUTED);
+        };
+        P.bossBadge = function (root, boss, x, y, size) {
+            var sig = V2.spr(root, "#v2_sigil.png", x, y, size * 1.9, size * 1.9);
+            if (sig) { sig.setOpacity(200); try { sig.runAction(cc.repeatForever(cc.rotateBy(16, 360))); } catch (e) {} }
+            this.portrait(root, boss.heroId, 1, x - size * 0.32, y + 4, size, true);
+            this.portrait(root, boss.tailId, 1, x + size * 0.42, y - size * 0.2, size * 0.66, true);
+        };
+
+        // Animated boss + tailed beast models (DragonBones), same files the battle uses.
+        P.clearModels = function () {
+            var list = this._models || [];
+            for (var i = 0; i < list.length; i++) { try { juggler.remove(list[i]); } catch (e) {} }
+            this._models = [];
+        };
+        P.model = function (parent, heroId, x, y, scale, flip, tint) {
+            var h = Config.hero[heroId], icon = h && h.icon, self = this, root = this._root;
+            if (!icon || typeof DragonBonesNode === "undefined") return false;
+            var files = ["res/character/skeleton_" + icon + ".json", "res/character/texture_" + icon + ".json", "res/character/texture_" + icon + ".png"];
+            var place = function () {
+                if (self._root !== root || !parent.getParent || !root.getParent()) return;
+                var n = null;
+                try { n = DragonBonesNode.create("skeleton_" + icon, "texture_" + icon, "character_" + icon); } catch (e) { n = null; }
+                if (!n) return;
+                n.setPosition(x, y);
+                n.setScaleX(scale * (flip ? -1 : 1)); n.setScaleY(scale);
+                if (tint) n.setColor(cc.color(tint[0], tint[1], tint[2]));
+                parent.addChild(n, 2);
+                try { n.gotoAndPlay("wait"); juggler.add(n); (self._models = self._models || []).push(n); } catch (e) {}
+            };
+            try { cc.loader.load(files, place); } catch (e) { place(); }
+            return true;
+        };
+        // Boss stage: rotating sigil, tailed beast behind, Kaguya in front. Falls back to the static card art.
+        P.bossStage = function (root, boss, cx, feetY, artH) {
+            var sig = V2.spr(root, "#v2_sigil.png", cx, feetY + 70, 220, 220);
+            if (sig) { sig.setOpacity(140); try { sig.runAction(cc.repeatForever(cc.rotateBy(20, 360))); } catch (e) {} }
+            var shadow = cc.DrawNode.create();
+            shadow.drawDot(cc.p(0, 0), 60, cc.color(0, 0, 0, 120)); shadow.setScaleY(0.22); shadow.setPosition(cx, feetY + 2); root.addChild(shadow, 1);
+            var ok = this.model(root, boss.tailId, cx + 30, feetY + 10, 0.36, false);
+            if (ok) this.model(root, boss.heroId, cx - 52, feetY - 4, 0.72, false, [190, 140, 235]);
+            else V2.spr(root, "#v2_boss_art.png", cx, feetY + artH / 2 - 20, artH * 0.6, artH);
+        };
+
+        P.renderRaid = function () {
+            this.clearModels();
+            if (this._root) this._root.removeFromParent(true);
+            var root = this._root = this.stage();
+            var d = this._data, r = d && d.room;
+            this.header(root, d, r);
+            if (!r) return this.renderLobby(root, d);
+            return this.renderRoom(root, d, r);
+        };
+
+        P.renderLobby = function (root, d) {
+            var bosses = this.bossChoices(), sel = this.bossInfo(this._bossId);
+            // Left: boss art + difficulty list
+            this.panel(root, 34, 104, 624, 384);
+            V2.txt(root, "LẬP ĐỘI RAID", 346, 466, 21, GOLD);
+            this.bossStage(root, sel, 132, 214, 260);
+            V2.txt(root, "Kaguya Hắc Hóa", 140, 172, 18, PURPLE);
+            V2.txt(root, sel.name + " · " + sel.lineup, 140, 150, 13, DIFF[sel.id] || MUTED, null, null, 190);
+            var rowH = 56, top = 440;
+            for (var i = 0; i < bosses.length; i++) (function (b, idx, self) {
+                var y = top - (idx + 1) * (rowH + 4), on = b.id === sel.id, x = 246, w = 396;
+                if (on) V2.glow(root, x + 2, y + 2, w - 4, rowH - 4, [200, 110, 255]);
+                var row = self.panel(root, x, y, w, rowH, null, on);
+                self.portrait(row, b.heroId, 1, 34, rowH / 2, 40, true);
+                self.portrait(row, b.tailId, 1, 78, rowH / 2, 40, true);
+                var c = DIFF[b.id] || CREAM;
+                V2.txt(row, b.name, 112, rowH / 2 + 9, 19, c, "left");
+                V2.txt(row, b.lineup, 112, rowH / 2 - 13, 12, MUTED, "left");
+                V2.spr(row, V2.itemIcon({itemId: (d && d.rules && d.rules.candyId) || 10140}), w - 92, rowH / 2, 32, 32);
+                V2.txt(row, "x" + b.reward, w - 70, rowH / 2, 18, GOLD, "left");
+                V2.hit(root, x, y, w, rowH, function () { if (self._bossId !== b.id) { self._bossId = b.id; self.renderRaid(); } }, self);
+            })(bosses[i], i, this);
+            var canPlay = !this._pending && d && d.keyCount >= 1;
+            this.action(root, "TẠO PHÒNG", 444, 70, function () { this.requestRaid("RaidCreate", [this._bossId]); }, canPlay, 220);
+
+            // Right: join by code or from the open-room list
+            this.panel(root, 676, 104, 370, 384);
+            V2.txt(root, "VÀO PHÒNG", 700, 466, 21, GOLD, "left");
+            V2.btn(root, "small_blue", "LÀM MỚI", 990, 466, 92, 32, function () { this.requestRooms(true); }, this, {size: 13});
+            var edit = this._input = new cc.EditBox(cc.size(196, 46), new cc.Scale9Sprite(UiRes.button_blue_up));
+            edit.setPosition(800, 418); edit.setFontSize(26); edit.setMaxLength(6); edit.setPlaceHolder("Mã phòng");
+            if (edit.setInputMode && cc.EDITBOX_INPUT_MODE_NUMERIC !== undefined) edit.setInputMode(cc.EDITBOX_INPUT_MODE_NUMERIC);
+            edit.setString(this._code);
+            edit.setDelegate({editBoxTextChanged: function (box, text) { this._code = text; }.bind(this)});
+            root.addChild(edit);
+            this.action(root, "VÀO PHÒNG", 966, 418, function () { this._code = this._input.getString(); this.requestRaid("RaidJoin", [this._code]); }, canPlay, 128, 46);
+
+            var rooms = this._rooms || [], per = 3, pages = Math.max(1, Math.ceil(rooms.length / per));
+            this._roomPage = Math.min(this._roomPage || 0, pages - 1);
+            V2.txt(root, "PHÒNG ĐANG MỞ" + (this._rooms ? " (" + rooms.length + ")" : ""), 861, 376, 16, [230, 200, 255]);
+            if (!this._rooms) V2.txt(root, this._roomsMsg || "Đang tải danh sách phòng…", 861, 270, 15, MUTED, null, null, 330);
+            else if (!rooms.length) {
+                V2.txt(root, "Chưa có phòng nào đang mở", 861, 286, 16, MUTED);
+                V2.txt(root, "Hãy tạo phòng rồi gửi mã cho bạn bè", 861, 260, 13, MUTED);
+            }
+            for (var ri = 0; ri < per; ri++) (function (rm, idx, self) {
+                if (!rm) return;
+                var y = 304 - idx * 60, x = 686, w = 350, h = 54;
+                var row = self.panel(root, x, y, w, h);
+                var b = self.bossInfo(rm.bossId);
+                self.portrait(row, b.tailId, 1, 28, h / 2, 38, true);
+                V2.txt(row, b.name, 56, h / 2 + 10, 16, DIFF[b.id] || CREAM, "left", null, 120);
+                V2.txt(row, "Chủ: " + (rm.hostName || "?"), 56, h / 2 - 11, 12, MUTED, "left", null, 150);
+                V2.txt(row, rm.count + "/" + (rm.max || 5), 222, h / 2, 17, rm.count >= 4 ? [255, 190, 110] : GREEN);
+                self.action(root, "VÀO", x + w - 46, y + h / 2, function () { self._code = rm.code; self.requestRaid("RaidJoin", [rm.code]); }, canPlay, 76, 30);
+            })(rooms[this._roomPage * per + ri], ri, this);
+            if (pages > 1) {
+                V2.btn(root, "arrow_left", null, 806, 132, 34, 30, function () { if (this._roomPage > 0) { this._roomPage--; this.renderRaid(); } }, this, {disabled: this._roomPage <= 0});
+                V2.txt(root, (this._roomPage + 1) + " / " + pages, 861, 132, 14, CREAM);
+                V2.btn(root, "arrow_right", null, 916, 132, 34, 30, function () { if (this._roomPage < pages - 1) { this._roomPage++; this.renderRaid(); } }, this, {disabled: this._roomPage >= pages - 1});
+            }
+            V2.txt(root, this._msg || "Thắng nhận thưởng theo độ khó · không giới hạn lượt", 861, 70, 14, this._msg ? [255, 190, 110] : MUTED, null, null, 340);
+            if (!this._rooms && !this._roomsPending && !this._roomsTried) this.requestRooms(false);
+        };
+
+        // Open waiting rooms (server command RaidList). Kept apart from requestRaid so it never replaces room data.
+        P.requestRooms = function (manual) {
+            if (this._roomsPending) return;
+            this._roomsPending = true; this._roomsTried = true; this._roomsAt = Date.now();
+            var self = this, done = false;
+            EventDispatcher.shared().addListener("RaidList", function (command, packet) {
+                if (done) return; done = true;
+                EventDispatcher.shared().removeListenerByDelgate(self, "RaidList");
+                self._roomsPending = false;
+                if (pkgReader.getPkgError(packet) || !packet || !packet.data) { self._roomsMsg = "Chưa tải được danh sách phòng. Nhập mã để vào."; self._rooms = null; }
+                else { self._rooms = packet.data.rooms || []; self._roomsMsg = ""; }
+                if (!(self._data && self._data.room)) self.renderRaid();
+            }, this);
+            Netty.shared().sendPackage("RaidList", []);
+            this.scheduleOnce(function () {
+                if (done) return; done = true;
+                EventDispatcher.shared().removeListenerByDelgate(self, "RaidList");
+                self._roomsPending = false; self._roomsMsg = "Chưa tải được danh sách phòng. Nhập mã để vào.";
+                if (!(self._data && self._data.room)) self.renderRaid();
+            }, 8);
+            if (manual) { this._roomsMsg = ""; }
+        };
+        var basePoll = P.pollRaid;
+        P.pollRaid = function () {
+            if (basePoll) basePoll.apply(this, arguments);
+            // Refresh the list quietly every ~10 s while in the lobby and not typing a code.
+            var now = Date.now();
+            if (!(this._data && this._data.room) && !this._code && !this._picker && (!this._roomsAt || now - this._roomsAt > 10000)) { this._roomsAt = now; if (this._roomsTried) this.requestRooms(false); }
+        };
+
+        P.renderRoom = function (root, d, r) {
+            var boss = this.bossInfo(r.bossId), me = gamePlayer.id, mine = null, self = this;
+            // Left: boss card with room code
+            this.panel(root, 34, 114, 236, 374);
+            this.bossStage(root, boss, 152, 252, 250);
+            V2.txt(root, "Kaguya Hắc Hóa", 152, 204, 18, PURPLE);
+            V2.txt(root, boss.name + " · " + boss.lineup, 152, 182, 13, DIFF[boss.id] || CREAM, null, null, 220);
+            V2.spr(root, "#v2_small_plaque.png", 152, 142, 210, 58, true);
+            V2.txt(root, "MÃ PHÒNG", 152, 160, 12, [255, 230, 180], null, [60, 24, 4]);
+            V2.txt(root, r.code, 152, 136, 28, [255, 230, 120], null, [70, 24, 4]);
+
+            // Right: team
+            this.panel(root, 282, 114, 764, 374);
+            V2.txt(root, "ĐỘI HÌNH", 302, 466, 20, GOLD, "left");
+            V2.txt(root, r.members.length + " / 5 người", 410, 465, 14, r.members.length >= 2 ? GREEN : MUTED, "left");
+            if (r.state === "waiting") V2.txt(root, "Gửi mã " + r.code + " cho bạn bè để mời vào đội", 1030, 465, 13, MUTED, "right");
+            var maxDmg = 1, replay = r.state === "replay" && RaidTeam.seen[r.raidId];
+            for (var k = 0; k < r.members.length; k++) maxDmg = Math.max(maxDmg, Number(r.members[k].damage) || 0);
+            for (var i = 0; i < 5; i++) {
+                var m = r.members[i], w = 142, h = 308, x = 296 + i * 149, y = 128;
+                var own = m && m.playerId === me;
+                var card = this.panel(root, x, y, w, h, null, own);
+                V2.dot(card, 18, h - 18, 12, own ? [150, 90, 20] : [60, 34, 22], own ? [255, 214, 110] : [150, 110, 70]);
+                V2.txt(card, i + 1, 18, h - 18, 13, [255, 240, 210], null, false);
+                if (!m) {
+                    card.setOpacity && card.setOpacity(150);
+                    V2.spr(card, UiRes.kuang_ninja, w / 2, 176, 96, 96);
+                    V2.txt(card, "+", w / 2, 178, 44, [140, 128, 112], null, false);
+                    V2.txt(card, "Vị trí trống", w / 2, 104, 15, MUTED);
+                    V2.txt(card, "Chờ đồng đội", w / 2, 82, 12, [150, 136, 118]);
+                    continue;
+                }
+                if (own) mine = m;
+                V2.spr(card, gamePlayer.getIcon(m.icon || 1010020), w / 2, h - 40, 42, 42);
+                V2.spr(card, gamePlayer.getFrame(m.icon || 1010020), w / 2, h - 40, 48, 48);
+                V2.txt(card, m.name, w / 2, h - 76, 15, own ? [255, 236, 150] : CREAM, null, null, w - 14);
+                V2.txt(card, "Lv." + (m.level || 1), w / 2, h - 94, 12, [226, 190, 110]);
+                if (m.playerId === r.hostId) {
+                    V2.s9(card, "v2_text_di.png", cc.rect(20, 8, 120, 24), 12, h - 122, w - 24, 20);
+                    V2.txt(card, "CHỦ PHÒNG", w / 2, h - 112, 11, [255, 220, 120], null, [60, 20, 4]);
+                }
+                if (m.heroId) {
+                    this.portrait(card, m.heroId, m.heroQuality, w / 2, 132, 88);
+                    V2.txt(card, this.heroName(m.heroId), w / 2, 76, 15, CREAM, null, null, w - 12);
+                } else {
+                    V2.spr(card, UiRes.kuang_ninja, w / 2, 132, 90, 90);
+                    V2.txt(card, "?", w / 2, 134, 38, [232, 197, 133], null, false);
+                    V2.txt(card, "Đang chọn ninja", w / 2, 76, 13, [232, 197, 133]);
+                }
+                if (replay) {
+                    var dmg = Number(m.damage) || 0;
+                    V2.bar(card, 14, 38, w - 28, 9, dmg / maxDmg, [255, 140, 120], [190, 30, 60]);
+                    V2.txt(card, V2.fmt(dmg), w / 2, 22, 12, [255, 196, 170]);
+                } else if (m.heroId) {
+                    V2.txt(card, m.hasEntryKey ? "SẴN SÀNG" : "THIẾU CHÌA", w / 2, 36, 13, m.hasEntryKey ? GREEN : RED);
+                }
+                if (own && r.state === "waiting") V2.hit(root, x + 14, y + 60, w - 28, 140, this.openHeroPicker, this);
+                if (d.roomActions === true && r.hostId === me && !own) (function (member, bx) {
+                    var it = V2.btn(root, "close", null, bx + w - 16, y + h - 16, 28, 28, function () { self.kickMember(member); }, self, {disabled: !(self.roomReady() && !self._pending)});
+                })(m, x);
+            }
+
+            if (r.state === "waiting") {
+                this.action(root, mine && mine.heroId ? "ĐỔI NINJA" : "CHỌN NINJA", 540, 58, this.openHeroPicker, !this._pending, 210);
+                var ready = r.members.length >= 2 && r.members.every(function (mm) { return !!mm.heroId && mm.hasEntryKey; });
+                if (r.hostId === me) this.action(root, "BẮT ĐẦU", 890, 58, function () { this._msg = "Đang chốt đội hình…"; this.requestRaid("RaidStart", []); this.renderRaid(); }, ready && !this._pending, 220);
+                else V2.txt(root, "Chờ chủ phòng bắt đầu", 890, 58, 16, MUTED);
+                V2.txt(root, this._msg || (ready ? "Đội hình đã đủ điều kiện xuất trận" : "Cần ít nhất 2 người, mỗi người chọn ninja và có chìa khóa sắt"), 540, 98, 13, this._msg ? [255, 190, 110] : MUTED);
+            } else {
+                var line = r.state === "simulating" ? "Đang tính trận… cả đội vui lòng chờ" : (r.win ? "CHIẾN THẮNG · Mỗi người nhận " + r.reward + " " + RaidTeam.rewardName(r) : "Chưa hạ được boss · Không nhận thưởng");
+                V2.txt(root, line, 540, 98, 16, r.state === "simulating" ? MUTED : (r.win ? [255, 226, 110] : RED));
+                if (r.state === "replay" && d.roomActions === true) {
+                    if (r.hostId === me) this.action(root, "ĐÁNH TIẾP", 890, 58, this.nextRaid, this.roomReady() && !this._pending, 220);
+                    else V2.txt(root, "Chờ chủ phòng chuẩn bị lượt mới", 890, 58, 14, MUTED);
+                }
+            }
+            this.action(root, "RỜI PHÒNG", 170, 58, function () { this.requestRaid("RaidLeave", []); }, r.state !== "simulating" && !this._pending, 180);
+        };
+
+        // Hero picker: ribbon title, same hero list behaviour as the packaged client.
+        if (typeof RaidHeroPicker !== "undefined") {
+            var HP = RaidHeroPicker.prototype, baseRender = HP.renderPicker;
+            HP.renderPicker = function () {
+                var o = this.owner;
+                if (!o || !o.stage || !this.drawHeroes) return baseRender.apply(this, arguments);
+                var root = this.root = o.stage(this);
+                V2.spr(root, "#v2_war_title.png", 540, 578, 460, 84, true);
+                V2.txt(root, "CHỌN NINJA THAM GIA RAID", 540, 584, 24, [255, 232, 160], null, [80, 10, 6]);
+                V2.txt(root, "Chọn 1 ninja của bạn, bấm Xác nhận để góp vào đội", 540, 526, 14, MUTED);
+                o.panel(root, 34, 136, 796, 368);
+                o.panel(root, 846, 136, 200, 368);
+                V2.txt(root, "LỌC THEO VỊ TRÍ", 946, 480, 15, GOLD);
+                this.filterButtons = [];
+                var labels = ["Tất cả", "Hàng trước", "Hàng giữa", "Hàng sau"], self = this;
+                for (var i = 0; i < 4; i++) (function (index) {
+                    self.filterButtons.push(V2.btn(root, index === (self.filter || 0) ? "yellow" : "small", labels[index], 946, 426 - index * 64, 170, 48, function () { self.filter = index; self.drawHeroes(); }, self, {size: 16}));
+                })(i);
+                this.scroll = ccui.ScrollView.create();
+                this.scroll.setDirection(ccui.ScrollView.DIR_VERTICAL);
+                this.scroll.setTouchEnabled(true);
+                this.scroll.setSize(cc.size(736, 340));
+                this.scroll.setPosition(64, 150);
+                this.scroll.setClippingEnabled(true);
+                root.addChild(this.scroll);
+                o.panel(root, 34, 30, 1012, 92);
+                this.preview = new cc.Node();
+                root.addChild(this.preview);
+                o.action(root, "HỦY", 726, 76, this.closePicker.bind(this), true, 150);
+                o.action(root, "XÁC NHẬN", 916, 76, function () { if (!this.selected) { NumUnit.prompts("Hãy chọn 1 ninja"); return; } var id = this.selected, owner = this.owner; this.closePicker(); owner.requestRaid("RaidSelect", [id]); }.bind(this), true, 190);
+                this.updatePreview();
+                this.drawHeroes();
+            };
+            HP.updatePreview = function () {
+                this.preview.removeAllChildren();
+                var h = null, o = this.owner;
+                for (var i = 0; i < gamePlayer.getHeros.length; i++) if (gamePlayer.getHeros[i].id === this.selected) h = gamePlayer.getHeros[i];
+                if (h) o.portrait(this.preview, h.id, h.quality && h.quality.quality, 92, 76, 58);
+                else V2.spr(this.preview, UiRes.kuang_ninja, 92, 76, 62, 62);
+                V2.txt(this.preview, this.selected ? o.heroName(this.selected) : "Chưa chọn ninja", 140, 88, 20, this.selected ? [255, 226, 140] : MUTED, "left", null, 380);
+                V2.txt(this.preview, "Chỉ dùng cho Raid, không đổi đội hình đi ải", 140, 60, 13, MUTED, "left");
+            };
+        }
+    })();
+
+    // ============================== LOBBY ICONS ==============================
+    // One style for the activity row: silver ring, dark disc, art on top, orange label.
+    (function () {
+        if (typeof MainSceneLayer === "undefined") return;
+        var ICON_PLIST = "res/ui_v2/icons_v2.plist";
+        var SWAP = {"icon_pay.png": "v2i_topup.png", "icon_sign_in.png": "v2i_signin.png", "icon_activity.png": "v2i_events.png", "icon_libao.png": "v2i_gift.png", "itemZhuan.png": "v2i_medal.png"};
+        function loadIcons() {
+            try {
+                if (!cc.spriteFrameCache.getSpriteFrame("v2i_raid.png")) cc.spriteFrameCache.addSpriteFrames(ICON_PLIST);
+                return !!cc.spriteFrameCache.getSpriteFrame("v2i_raid.png");
+            } catch (e) { return false; }
+        }
+        function overrideFrames() {
+            if (!loadIcons()) return;
+            for (var k in SWAP) {
+                var f = cc.spriteFrameCache.getSpriteFrame(SWAP[k]);
+                if (f) try { cc.spriteFrameCache.addSpriteFrame(f, k); } catch (e) {}
+            }
+        }
+        function sprite(name, pressed) {
+            var s = cc.Sprite.create("#" + name);
+            if (pressed) s.setColor(cc.color(200, 200, 200));
+            return s;
+        }
+        function glow(item) {
+            try {
+                var size = item.getContentSize();
+                var effect = NumUnit.onEffectforever(item, size.width / 2, size.height / 2, "skeleton_main_recharge", "texture_main_recharge", "effect_main_recharge");
+                if (effect) effect.setScale(0.95);
+            } catch (e) {}
+        }
+        function unjuggle(node) {
+            if (!node) return;
+            try { juggler.remove(node); } catch (e) {}
+            var kids = node.getChildren ? node.getChildren() : [];
+            for (var i = 0; i < kids.length; i++) unjuggle(kids[i]);
+        }
+        function replace(host, key, frame, callback, target, withGlow) {
+            var old = host[key];
+            if (!old || old._v2icon) return;
+            var item = new cc.MenuItemSprite(sprite(frame), sprite(frame, true), callback, target);
+            item._v2icon = true;
+            item.setPosition(old.getPosition());
+            item.setScale(0.9);
+            if (withGlow) glow(item);
+            // The old badge carries a rotating DragonBones effect registered in the shared juggler.
+            // Removing the node without unregistering leaves a dead object there, juggler.update throws
+            // every frame and the whole lobby stops animating (snow, every glow).
+            unjuggle(old);
+            old.removeFromParent(true);
+            host.addChild(item);
+            host[key] = item;
+        }
+        function addGlow(item, scale) {
+            if (!item || item._v2glow) return;
+            item._v2glow = true;
+            try {
+                var size = item.getContentSize();
+                var effect = NumUnit.onEffectforever(item, size.width / 2, size.height / 2, "skeleton_main_recharge", "texture_main_recharge", "effect_main_recharge", -1);
+                if (effect) effect.setScale(scale || 1);
+            } catch (e) {}
+        }
+        function near(a, b) { return a && b && Math.abs(a.x - b.x) < 3 && Math.abs(a.y - b.y) < 3; }
+        // Every icon in the row gets the same rotating light (TOPUP/EVENTS already have one behind them).
+        function glowShortcuts(layer) {
+            var gift = layer.btn_gift, menu = gift && gift.getParent && gift.getParent();
+            var kids = menu && menu.getChildren ? menu.getChildren() : [];
+            for (var i = 0; i < kids.length; i++) {
+                var it = kids[i];
+                if (!it || it._v2glow || it === layer.btn_lvup) continue;
+                var pos = {x: it.x, y: it.y};
+                if (near(pos, layer._effect_recharge) || near(pos, layer._effect_activity)) { it._v2glow = true; continue; }
+                addGlow(it, 1);
+            }
+        }
+        function swapRow(layer) {
+            if (!loadIcons()) return;
+            var host = layer.zhuangPanMenu;
+            if (host) {
+                replace(host, "_battlePassBadge", "v2i_bp.png", function () {
+                    if (typeof BattlePassDevView !== "undefined") cc.director.getRunningScene().addChild(new BattlePassDevView(), 9999);
+                }, layer, true);
+                replace(host, "_raidEventEntry", "v2i_raid.png", function () {
+                    if (typeof RaidTeam !== "undefined") RaidTeam.open();
+                }, layer, true);
+            }
+            var noel = layer._noelActivityMenu, kids = noel && noel.getChildren ? noel.getChildren() : [];
+            for (var i = 0; i < kids.length; i++) {
+                var it = kids[i];
+                if (it._v2icon || !it.setNormalImage) continue;
+                it.setNormalImage(sprite("v2i_noel.png"));
+                it.setSelectedImage(sprite("v2i_noel.png", true));
+                it.setScale(0.8);
+                it._v2icon = true;
+                addGlow(it, 1);
+            }
+            glowShortcuts(layer);
+        }
+        function needsSwap(layer) {
+            var h = layer.zhuangPanMenu;
+            return !!(h && ((h._battlePassBadge && !h._battlePassBadge._v2icon) || (h._raidEventEntry && !h._raidEventEntry._v2icon)));
+        }
+        var P = MainSceneLayer.prototype;
+        var initPlayer = P.initPlayer;
+        if (initPlayer) P.initPlayer = function () {
+            try { overrideFrames(); } catch (e) {}
+            var r = initPlayer.apply(this, arguments);
+            try { swapRow(this); } catch (e) {}
+            return r;
+        };
+        // updateZhuanPanPos runs every frame from update(): keep this path cheap.
+        var upd = P.updateZhuanPanPos;
+        P.updateZhuanPanPos = function () {
+            var r = upd ? upd.apply(this, arguments) : undefined;
+            try { if (needsSwap(this)) swapRow(this); } catch (e) {}
+            return r;
+        };
+        var enter = P.onEnter;
+        P.onEnter = function () {
+            var r = enter ? enter.apply(this, arguments) : undefined;
+            try { swapRow(this); } catch (e) {}
+            return r;
+        };
+    })();
+})();
+// Shinobi UI v2 (Battle Pass + Raid Boss) - end
+
+// Shinobi vi chung - begin
+(function () {
+    try {
+    if (typeof ShopStone === "undefined" || typeof ShopStoneItemRender === "undefined") return;
+    var GOLD = cc.color(255, 214, 92), MUTED = cc.color(214, 196, 160), RED = cc.color(255, 120, 100);
+    function usd(c) { c = Number(c) || 0; return "$" + (c / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+    function nonce() { var s = ""; for (var i = 0; i < 16; i++) s += "abcdefghijklmnopqrstuvwxyz0123456789".charAt(Math.floor(Math.random() * 36)); return s; }
+    function label(parent, text, x, y, size, color, ax, maxW) {
+        var l = cc.LabelTTF.create(String(text), "Arial", size || 20);
+        if (maxW && l.getContentSize().width > maxW) l.setScale(maxW / l.getContentSize().width);
+        l.setColor(color || cc.color(255, 244, 220));
+        l.setAnchorPoint(ax === undefined ? 0.5 : ax, 0.5);
+        l.setPosition(x, y);
+        if (l.enableStroke) l.enableStroke(cc.color(38, 16, 8), size >= 20 ? 3 : 2);
+        parent.addChild(l);
+        return l;
+    }
+    var W = {
+        state: null, views: [], buying: false,
+        request: function (cmd, args, done) {
+            EventDispatcher.shared().removeListenerByDelgate(W, cmd);
+            EventDispatcher.shared().addListener(cmd, function (c, pkg) {
+                EventDispatcher.shared().removeListenerByDelgate(W, cmd);
+                var err = pkgReader.getPkgError(pkg);
+                done(err ? null : pkg.data, err ? ((pkg && pkg.msg) || "Không thực hiện được.") : null);
+            }, W);
+            Netty.shared().sendPackage(cmd, args || []);
+        },
+        refresh: function () {
+            W.request("WalletInfo", [], function (d) { if (d) { W.state = d; W.notify(); } });
+        },
+        notify: function () {
+            for (var i = W.views.length - 1; i >= 0; i--) {
+                var v = W.views[i];
+                try { if (!v.getParent || !v.getParent()) { W.views.splice(i, 1); continue; } v._walletUpdate(); } catch (e) { W.views.splice(i, 1); }
+            }
+        },
+        // Hộp xác nhận trước khi trừ ví.
+        confirm: function (title, lines, okText, onOk) {
+            var scene = cc.director.getRunningScene(); if (!scene) return;
+            var layer = cc.LayerColor.create(cc.color(0, 0, 0, 170));
+            cc.eventManager.addListener(cc.EventListener.create({ event: cc.EventListener.TOUCH_ONE_BY_ONE, swallowTouches: true, onTouchBegan: function () { return true; } }), layer);
+            var V2 = typeof ShinobiUIV2 !== "undefined" ? ShinobiUIV2 : null;
+            var w = 560, h = 300, x0 = WINSIZE.width / 2 - w / 2, y0 = WINSIZE.height / 2 - h / 2;
+            if (!(V2 && V2.ensure() && V2.panel(layer, x0, y0, w, h))) { var bg = cc.LayerColor.create(cc.color(40, 22, 14, 245), w, h); bg.setPosition(x0, y0); layer.addChild(bg); }
+            label(layer, title, WINSIZE.width / 2, y0 + h - 46, 24, GOLD);
+            for (var i = 0; i < lines.length; i++) label(layer, lines[i].text, WINSIZE.width / 2, y0 + h - 100 - i * 34, lines[i].size || 20, lines[i].color);
+            var close = function () { layer.removeFromParent(true); };
+            var mk = function (text, x, up, down, fn) {
+                var b = new cc.MenuItemImage(up, down, fn); var m = cc.Menu.create(b); m.setPosition(x, y0 + 52); layer.addChild(m);
+                label(layer, text, x, y0 + 52, 22);
+            };
+            mk(okText || "MUA", WINSIZE.width / 2 + 110, UiRes.button_yellow_up, UiRes.button_yellow_down, function () { close(); onOk(); });
+            mk("HỦY", WINSIZE.width / 2 - 110, UiRes.button_blue_up, UiRes.button_blue_down, close);
+            scene.addChild(layer, 100000);
+        },
+        buy: function (goodsId, name, cents) {
+            if (W.buying) return;
+            var bal = W.state ? W.state.balance : 0;
+            if (!W.state) { W.refresh(); NumUnit.prompts("Đang tải ví chung, thử lại sau giây lát."); return; }
+            if (bal < cents) {
+                W.confirm("VÍ CHUNG KHÔNG ĐỦ", [{ text: name, color: GOLD }, { text: "Giá " + usd(cents) + " · Ví còn " + usd(bal), color: RED }, { text: "Liên hệ admin để nạp thêm vào ví chung.", size: 17, color: MUTED }], "ĐÓNG", function () {});
+                return;
+            }
+            W.confirm("XÁC NHẬN MUA", [{ text: name, color: GOLD }, { text: "Giá: " + usd(cents) }, { text: "Ví chung sau khi mua: " + usd(bal - cents), size: 18, color: MUTED }], "MUA", function () {
+                W.buying = true;
+                if (typeof Loading !== "undefined") Loading.add();
+                W.request("WalletBuy", [goodsId, nonce()], function (d, err) {
+                    W.buying = false;
+                    if (typeof Loading !== "undefined") Loading.remove();
+                    if (!d) { W.refresh(); return; } // game tự hiện thông báo lỗi của server
+                    if (W.state) W.state.balance = d.balance;
+                    NumUnit.prompts(d.state === "completed" ? "Mua thành công: " + d.name : "Đơn đang xử lý, đồ sẽ tự về.");
+                    W.refresh();
+                    try { EventDispatcher.shared().dispatchEvent(EventConst.rechargeSuccessUpdate); } catch (e) {}
+                });
+            });
+        }
+    };
+    if (typeof window !== "undefined") window.GameWallet = W; else if (typeof globalThis !== "undefined") globalThis.GameWallet = W;
+
+    var SP = ShopStone.prototype;
+    var baseInitTab = SP.initTab;
+    SP.initTab = function () {
+        var keep = LANSTR.ShopStone_Git;
+        LANSTR.ShopStone_Git = "MUA GÓI";
+        try { return baseInitTab.apply(this, arguments); } finally { LANSTR.ShopStone_Git = keep; }
+    };
+    var baseInitLayer = SP.initLayer;
+    SP.initLayer = function () {
+        var r = baseInitLayer.apply(this, arguments);
+        try {
+            var bg = this._bg;
+            this._walletText = label(this, "Ví chung: …", bg.x + bg.width / 2 - 20, bg.y + bg.height / 2 + 22, 22, GOLD, 1);
+            this._walletText.setLocalZOrder(5);
+            this._walletNote = label(this, "", bg.x + bg.width / 2 - 20, bg.y + bg.height / 2 - 4, 15, MUTED, 1);
+            this._walletNote.setLocalZOrder(5);
+            W.views.push(this);
+            if (W.state) this._walletUpdate();
+            W.refresh();
+        } catch (e) {}
+        return r;
+    };
+    SP._walletUpdate = function () {
+        var s = W.state; if (!s || !this._walletText) return;
+        this._walletText.setString("Ví chung: " + usd(s.balance));
+        var note = s.pending && s.pending.length ? "Đơn đang xử lý: " + s.pending[0].name : "Mua gói trừ thẳng vào ví chung";
+        this._walletNote.setString(note);
+        if (this._walletShop && this._walletShop.isVisible()) this.renderWalletShop();
+    };
+    var baseSelect = SP.onTableSelect;
+    SP.onTableSelect = function (btn) {
+        if (btn.tag != 1) {
+            if (this._walletShop) this._walletShop.setVisible(false);
+            return baseSelect.apply(this, arguments);
+        }
+        if (this.rechargeLayer) this.rechargeLayer.setVisible(false);
+        if (this.gitLayer) this.gitLayer.setVisible(false);
+        if (!this._walletShop) {
+            var layer = this._walletShop = cc.Layer.create();
+            this.addChild(layer, 1);
+            cc.eventManager.addListener(cc.EventListener.create({ event: cc.EventListener.TOUCH_ONE_BY_ONE, swallowTouches: true, onTouchBegan: function () { return layer.isVisible(); } }), layer);
+        }
+        this._walletShop.setVisible(true);
+        this.renderWalletShop();
+        if (this._sprite_select) this._sprite_select.setPositionX(btn.getPositionX());
+        if (this._sprite_select_txt) this._sprite_select_txt.setString(this.tabName[btn.tag] === LANSTR.ShopStone_Git ? "MUA GÓI" : this.tabName[btn.tag]);
+    };
+    SP.renderWalletShop = function () {
+        var layer = this._walletShop; if (!layer) return;
+        layer.removeAllChildren();
+        var bg = this._bg, list = (W.state && W.state.shop) || [];
+        var left = bg.x - bg.width / 2 + 30, top = bg.y + bg.height / 2 - 40, w = bg.width - 60, h = bg.height - 80;
+        if (!W.state) { label(layer, "Đang tải…", bg.x, bg.y, 22, MUTED); return; }
+        if (!list.length) { label(layer, "Hiện chưa có gói nào được mở bán.", bg.x, bg.y, 22, MUTED); return; }
+        var rowH = 104, gap = 10, cols = 2, cw = (w - gap) / cols;
+        var rows = Math.ceil(list.length / cols), inner = Math.max(h, rows * (rowH + gap));
+        var scroll = new ccui.ScrollView();
+        scroll.setDirection(ccui.ScrollView.DIR_VERTICAL);
+        scroll.setTouchEnabled(true);
+        scroll.setBounceEnabled(true);
+        scroll.setContentSize(cc.size(w, h));
+        scroll.setInnerContainerSize(cc.size(w, inner));
+        scroll.setPosition(left, top - h);
+        layer.addChild(scroll);
+        var self = this, V2 = typeof ShinobiUIV2 !== "undefined" ? ShinobiUIV2 : null;
+        for (var i = 0; i < list.length; i++) (function (p, i) {
+            var cx = (i % cols) * (cw + gap), cy = inner - Math.floor(i / cols) * (rowH + gap) - rowH;
+            var cell = new cc.Node(); cell.setPosition(cx, cy); scroll.addChild(cell);
+            if (!(V2 && V2.ensure() && V2.tile(cell, 0, 0, cw, rowH, 235))) { var b = cc.LayerColor.create(cc.color(30, 16, 10, 220), cw, rowH); cell.addChild(b); }
+            var first = p.items && p.items[0], icon = null;
+            try { var cfg = first && Config.item[first.itemId]; if (cfg && cfg.icon_id) icon = cc.Sprite.create("#item_" + cfg.icon_id + ".jpg"); } catch (e) { icon = null; }
+            if (!icon && first && !first.itemId) { try { icon = cc.Sprite.create("#v2i_bp.png"); } catch (e) { icon = null; } }
+            if (icon) { icon.setPosition(52, rowH / 2); icon.setScale(68 / Math.max(icon.width, icon.height)); cell.addChild(icon); }
+            label(cell, p.name, 100, rowH - 26, 20, GOLD, 0, cw - 250);
+            var desc = (p.items || []).map(function (it) { return it.name + " x" + it.amount; }).join(", ");
+            label(cell, desc || p.category, 100, rowH / 2, 15, MUTED, 0, cw - 250);
+            if (p.dailyLimit) label(cell, "Tối đa " + p.dailyLimit + " lần/ngày", 100, 20, 14, MUTED, 0);
+            var btn = new cc.MenuItemImage(UiRes.button_small_up, UiRes.button_small_down, function () { W.buy(p.goodsId, p.name, p.cents); });
+            var m = cc.Menu.create(btn); m.setPosition(cw - 72, rowH / 2 - 8); cell.addChild(m);
+            label(cell, usd(p.cents), cw - 72, rowH / 2 - 8, 18);
+        })(list[i], i);
+    };
+    // Tab Nạp: bấm gói KC / thẻ -> trừ ví chung thay cho cổng thanh toán cũ.
+    var RP = ShopStoneItemRender.prototype, baseBuy = RP.onBuy;
+    RP.onBuy = function () {
+        var g = this._good;
+        if (typeof ConfigGoods2 !== "undefined") {
+            if (g.id == ConfigGoods2.Month_platina && gamePlayer.vip_lv < 3) { NumUnit.prompts(LANSTR.error_16010); return; }
+            if (g.id == ConfigGoods2.ForeverCard && gamePlayer.is_card_forever == 1) { NumUnit.prompts(LANSTR.error_16009); return; }
+        }
+        var vn = typeof languagePack !== "undefined" && languagePack === "vn", name = g.name;
+        try { var d = ShopBillingDisplay.describe(g, [], Config, vn); if (d && d.name) name = d.name; } catch (e) {}
+        W.buy(g.id, name, Number(g.price) || 0);
+    };
+    } catch (e) { cc.log("[vi chung] " + e); }
+})();
+// Shinobi vi chung - end
