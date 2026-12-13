@@ -4377,7 +4377,9 @@ var Cross3v3View = BaseLayer.extend({
                     return;
                 }
                 if (self._heldReplay) return;
-                if (action === "state" && previous && previous.phase === "draft" && incoming.phase === "draft" &&
+                if(action==="state" && previous && previous.phase==="firstPick" && incoming.phase==="firstPick" && previous.deadline===incoming.deadline && previous.observer===incoming.observer && self._firstClock){
+                    self._firstClock.setString(Math.max(0,Math.ceil((incoming.deadline-incoming.serverTime)/1000))+" s");
+                }else if (action === "state" && previous && previous.phase === "draft" && incoming.phase === "draft" &&
                     previous.draft.step === incoming.draft.step && previous.draft.deadline === incoming.draft.deadline &&
                     previous.draft.firstPickSide === incoming.draft.firstPickSide &&
                     self._draftTimerLabel) {
@@ -5380,6 +5382,22 @@ var Cross3v3View = BaseLayer.extend({
             this._draftScroll = null;
             layer.removeAllChildren();
             var names = room.match.slots.map(function (slot) { return slot.player.name; });
+            if(room.phase==="firstPick"){
+                var mid=WINSIZE.height/2, first=room.games.length%2;
+                NumUnit.initLabelYellow(cx,mid+138,layer,25,"Ván "+(room.games.length+1)+" · Chọn bên pick trước");
+                NumUnit.initLabel(cx,mid+94,layer,18,room.observer?"Trọng tài chọn một bên để bắt đầu cấm chọn":"Đang chờ trọng tài chọn bên đi trước");
+                this._firstClock=NumUnit.initLabelYellow(cx,mid+43,layer,32,Math.max(0,Math.ceil((room.deadline-room.serverTime)/1000))+" s");
+                [0,1].forEach(function(side){
+                    var col=cx+(side?150:-150);
+                    NumUnit.initLabel(col,mid-6,layer,19,(side?"Đỏ · ":"Xanh · ")+names[side].slice(0,18),side?cc.color(255,155,142):cc.color(135,214,255));
+                    if(room.observer)button(layer,col,mid-61,side?"Đỏ trước":"Xanh trước",function(){
+                        if(self._pendingRoom==="state")self._pendingRoom=null;
+                        self.requestRoom("firstPick",{side:side,deadline:room.deadline});
+                    },18);
+                });
+                NumUnit.initLabel(cx,mid-127,layer,17,"Hết 60 giây, bên "+(first?"Đỏ":"Xanh")+" sẽ đi trước.");
+                return;
+            }
             this._heroTargets = [];
             this._draftTimerLabel = null;
             if (room.phase === "draft") {
@@ -5753,6 +5771,15 @@ var Cross3v3View = BaseLayer.extend({
                     show.apply(this, arguments);
                     if (!initialized && this._inlayLayer) {
                         this._inlayLayer.onSelectHero(null, selected);
+                        var inventory=this._inlayLayer;
+                        inventory._arenaInventory=true;
+                        inventory._curEquipedTacticRenders.forEach(function(slot){
+                            slot.onSelect=function(){
+                                if(inventory._swapPending || inventory._swapBoard || !inventory.isVisible())return;
+                                if(!editor.getParent() || owner._room.phase!=="packing" || owner._room.locked[owner._room.side])return;
+                                inventory.onTacticSelect(null,this._pos,this._data);
+                            };
+                        });
                         initialized = true;
                     }
                 };
@@ -6805,8 +6832,10 @@ var Cross3v3View = BaseLayer.extend({
         var frame = gamePlayer.getFrame();
         var img_player = NumUnit.initImage(55, WINSIZE.height - 60, icon, this, tagMain.PLAYER_ICON - 1);
         img_player.scale = 0.8;
+        animateHaku19190(img_player,true);
         var icon_team = new cc.MenuItemImage(frame, frame, this.showPlayer, this);
         icon_team.setPosition(img_player.x, img_player.y);
+        bindBaryonMenu306(icon_team);
         if (this.animateNoelAvatarFrame) this.animateNoelAvatarFrame(icon_team, true);
         icon_team.scale = 0.8;
 
@@ -9461,7 +9490,7 @@ if (typeof ChatPrivateContentItemRender !== "undefined") ChatPrivateContentItemR
     };
     var sendPackage = Netty.prototype.sendPackage;
     Netty.prototype.sendPackage = function (command, args) {
-        if (command === "ReceivedEventAward" && Array.isArray(args) && [15836006, 15836007].indexOf(Number(args[1])) >= 0) {
+        if (command === "ReceivedEventAward" && Array.isArray(args) && ([15836006, 15836007].indexOf(Number(args[1])) >= 0 || (Number(args[1])>=15836300 && Number(args[1])<=15836313))) {
             if (args.length > 3) return sendPackage.apply(this, arguments);
             var request = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) +
                 "-" + Math.random().toString(36).slice(2);
@@ -10235,7 +10264,7 @@ var ShinobiExpeditionRankView = BaseLayer.extend({
 (function () {
     "use strict";
     if (typeof cc === "undefined" || typeof Player === "undefined") return;
-    var definitions = {"302":{"path":"res/avatar_frames/animated-302.png","rects":[[1,1,250,250],[253,1,250,250],[505,1,250,250],[1,253,250,250],[253,253,250,250],[505,253,250,250],[1,505,250,250],[253,505,250,250],[505,505,250,250]],"sequence":[0,0,0,1,1,1,2,2,2,3,3,3,4,4,4,5,5,5,6,6,6,7,7,7,7,7,7,8,8,8,8,8,8],"rate":24},"303":{"path":"res/avatar_frames/animated-303.png","rects":[[1,1,216,168],[219,1,216,168],[437,1,216,168],[655,1,216,168],[873,1,216,168],[1,171,216,168],[219,171,216,168],[437,171,216,168],[655,171,216,168],[873,171,216,168],[1,341,216,168],[219,341,216,168],[437,341,216,168],[655,341,216,168],[873,341,216,168],[1,511,216,168],[219,511,216,168],[437,511,216,168],[655,511,216,168],[873,511,216,168]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19],"rate":24},"305":{"path":"res/avatar_frames/animated-304.png","rects":[[1,1,216,168],[219,1,216,168],[437,1,216,168],[655,1,216,168],[873,1,216,168],[1091,1,216,168],[1,171,216,168],[219,171,216,168],[437,171,216,168],[655,171,216,168],[873,171,216,168],[1091,171,216,168],[1,341,216,168],[219,341,216,168],[437,341,216,168],[655,341,216,168],[873,341,216,168],[1091,341,216,168],[1,511,216,168],[219,511,216,168],[437,511,216,168],[655,511,216,168],[873,511,216,168],[1091,511,216,168],[1,681,216,168],[219,681,216,168],[437,681,216,168],[655,681,216,168],[873,681,216,168],[1091,681,216,168],[1,851,216,168],[219,851,216,168],[437,851,216,168],[655,851,216,168],[873,851,216,168],[1091,851,216,168]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19,20,20,21,21,22,22,23,23,24,24,25,25,26,26,27,27,28,28,29,29,30,30,31,31,32,32,33,33,34,34,35,35],"rate":24},"306":{"path":"res/avatar_frames/animated-307.png","rects":[[1,1,216,249],[219,1,216,249],[437,1,216,249],[655,1,216,249],[873,1,216,249],[1,252,216,249],[219,252,216,249],[437,252,216,249],[655,252,216,249],[873,252,216,249],[1,503,216,249],[219,503,216,249],[437,503,216,249],[655,503,216,249],[873,503,216,249],[1,754,216,249],[219,754,216,249],[437,754,216,249],[655,754,216,249],[873,754,216,249]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19],"rate":24},"550":{"path":"res/avatar_frames/animated-901.png","rects":[[1,1,216,168],[219,1,216,168],[437,1,216,168],[655,1,216,168],[873,1,216,168],[1091,1,216,168],[1,171,216,168],[219,171,216,168],[437,171,216,168],[655,171,216,168],[873,171,216,168],[1091,171,216,168],[1,341,216,168],[219,341,216,168],[437,341,216,168],[655,341,216,168],[873,341,216,168],[1091,341,216,168],[1,511,216,168],[219,511,216,168],[437,511,216,168],[655,511,216,168],[873,511,216,168],[1091,511,216,168],[1,681,216,168],[219,681,216,168],[437,681,216,168],[655,681,216,168],[873,681,216,168],[1091,681,216,168]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19,20,20,21,21,22,22,23,23,24,24,25,25,26,26,27,27,28,28,29,29],"rate":24},"740":{"path":"res/avatar_frames/animated-740.png","rects":[[1,1,250,250],[253,1,250,250],[505,1,250,250],[757,1,250,250],[1,253,250,250],[253,253,250,250],[505,253,250,250],[757,253,250,250],[1,505,250,250],[253,505,250,250]],"sequence":[0,0,0,1,1,1,2,2,2,3,3,3,4,4,4,5,5,5,6,6,6,7,7,7,8,8,8,9,9,9],"rate":24}};
+    var definitions = {"302":{"path":"res/avatar_frames/animated-302.png","rects":[[1,1,250,250],[253,1,250,250],[505,1,250,250],[1,253,250,250],[253,253,250,250],[505,253,250,250],[1,505,250,250],[253,505,250,250],[505,505,250,250]],"sequence":[0,0,0,1,1,1,2,2,2,3,3,3,4,4,4,5,5,5,6,6,6,7,7,7,7,7,7,8,8,8,8,8,8],"rate":24},"303":{"path":"res/avatar_frames/animated-303.png","rects":[[1,1,216,168],[219,1,216,168],[437,1,216,168],[655,1,216,168],[873,1,216,168],[1,171,216,168],[219,171,216,168],[437,171,216,168],[655,171,216,168],[873,171,216,168],[1,341,216,168],[219,341,216,168],[437,341,216,168],[655,341,216,168],[873,341,216,168],[1,511,216,168],[219,511,216,168],[437,511,216,168],[655,511,216,168],[873,511,216,168]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19],"rate":24},"305":{"path":"res/avatar_frames/animated-304.png","rects":[[1,1,216,168],[219,1,216,168],[437,1,216,168],[655,1,216,168],[873,1,216,168],[1091,1,216,168],[1,171,216,168],[219,171,216,168],[437,171,216,168],[655,171,216,168],[873,171,216,168],[1091,171,216,168],[1,341,216,168],[219,341,216,168],[437,341,216,168],[655,341,216,168],[873,341,216,168],[1091,341,216,168],[1,511,216,168],[219,511,216,168],[437,511,216,168],[655,511,216,168],[873,511,216,168],[1091,511,216,168],[1,681,216,168],[219,681,216,168],[437,681,216,168],[655,681,216,168],[873,681,216,168],[1091,681,216,168],[1,851,216,168],[219,851,216,168],[437,851,216,168],[655,851,216,168],[873,851,216,168],[1091,851,216,168]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19,20,20,21,21,22,22,23,23,24,24,25,25,26,26,27,27,28,28,29,29,30,30,31,31,32,32,33,33,34,34,35,35],"rate":24},"306":{"path":"res/avatar_frames/animated-307.png","rects":[[1,1,216,249],[219,1,216,249],[437,1,216,249],[655,1,216,249],[873,1,216,249],[1,252,216,249],[219,252,216,249],[437,252,216,249],[655,252,216,249],[873,252,216,249],[1,503,216,249],[219,503,216,249],[437,503,216,249],[655,503,216,249],[873,503,216,249],[1,754,216,249],[219,754,216,249],[437,754,216,249],[655,754,216,249],[873,754,216,249]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19],"rate":24},"550":{"path":"res/avatar_frames/animated-901.png","rects":[[1,1,216,168],[219,1,216,168],[437,1,216,168],[655,1,216,168],[873,1,216,168],[1091,1,216,168],[1,171,216,168],[219,171,216,168],[437,171,216,168],[655,171,216,168],[873,171,216,168],[1091,171,216,168],[1,341,216,168],[219,341,216,168],[437,341,216,168],[655,341,216,168],[873,341,216,168],[1091,341,216,168],[1,511,216,168],[219,511,216,168],[437,511,216,168],[655,511,216,168],[873,511,216,168],[1091,511,216,168],[1,681,216,168],[219,681,216,168],[437,681,216,168],[655,681,216,168],[873,681,216,168],[1091,681,216,168]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19,20,20,21,21,22,22,23,23,24,24,25,25,26,26,27,27,28,28,29,29],"rate":24},"740":{"path":"res/avatar_frames/animated-740.png","rects":[[1,1,250,250],[253,1,250,250],[505,1,250,250],[757,1,250,250],[1,253,250,250],[253,253,250,250],[505,253,250,250],[757,253,250,250],[1,505,250,250],[253,505,250,250]],"sequence":[0,0,0,1,1,1,2,2,2,3,3,3,4,4,4,5,5,5,6,6,6,7,7,7,8,8,8,9,9,9],"rate":24}}; delete definitions[306];
     var animations = {};
     var byKey = {};
     function register(id) {
@@ -17441,15 +17470,7 @@ var FourHeroTalents = {
     beforeCast: function(generator, actor, skill, time, manager) {
         var id = skill.config.id;
         var talent;
-        if ((id == 20061 || id == 30061) && (talent = this.selected(actor, 40061))) {
-            var allies = actor.getFriends(manager.battleModle);
-            for (var i = 0; i < allies.length; i++) {
-                if (allies[i].getHp() <= 0 || allies[i].outbattle) continue;
-                allies[i]._zabuzaDodgeUntil = time + 4000;
-                allies[i]._zabuzaDodge = 15 + 6 * this.level(talent);
-            }
-            HakuTalentMechanics.event(BattleEvent.onImmunityEvent, time, actor, 71);
-        }
+        /* RB Zabuza 40061 uses skill configuration */
         if ((id == 20801 || id == 30801) && (talent = this.selected(actor, 40802))) {
             // A queued native speed buff uses the engine's normal expiration.
             this.queueOrRefresh(generator, actor, actor, 40803, talent, time, 6000);
@@ -18588,3 +18609,174 @@ var FourHeroTalents = {
     } catch (e) { cc.log("[vi chung] " + e); }
 })();
 // Shinobi vi chung - end
+
+/* KAWAKI-V7 BEGIN: khoi Dai Hac Thien roi khi Hac Tru Vu trung dich */
+(function () {
+    if (typeof FightDataManager === "undefined") return;
+    var presenter = FightDataManager.prototype;
+    var onHurt = presenter.onHurtHandler;
+    if (typeof onHurt !== "function" || presenter.shinobiKawakiRain) return;
+    presenter.shinobiKawakiRain = true;
+
+    presenter.onHurtHandler = function (key, timepoint, unit, action) {
+        var skill = action && action.skill;
+        var id = skill && skill.config && Number(skill.config.id);
+        if ((id === 29211 || id === 39211) && unit && skill.effects && skill.effects.some(function (effect) {
+            return effect && effect.magicDmg > 0;
+        })) {
+            var character = this.getCharacterById(unit.id);
+            var parent = character && character.getParent();
+            if (parent) {
+                var at = character.getPosition();
+                var block = new cc.DrawNode();
+                var rim = cc.color(155, 51, 42, 255);
+                block.drawPoly([cc.p(-15, -12), cc.p(11, -12), cc.p(11, 14), cc.p(-15, 14)],
+                    cc.color(32, 20, 28, 255), 1, rim);
+                block.drawPoly([cc.p(-15, 14), cc.p(-4, 22), cc.p(22, 22), cc.p(11, 14)],
+                    cc.color(83, 40, 44, 255), 1, rim);
+                block.drawPoly([cc.p(11, -12), cc.p(22, -4), cc.p(22, 22), cc.p(11, 14)],
+                    cc.color(56, 29, 35, 255), 1, rim);
+                block.setPosition(at.x, at.y + 105);
+                parent.addChild(block, character.getLocalZOrder() + 1);
+                block.runAction(cc.sequence(cc.moveTo(.12, cc.p(at.x, at.y + 13)),
+                    cc.fadeOut(.16), cc.callFunc(function () { block.removeFromParent(); })));
+            }
+        }
+        return onHurt.apply(this, arguments);
+    };
+}());
+/* KAWAKI-V7 END */
+/* BAR306 START */
+function bindBaryonMenu306(button) {
+    var last=null;
+    function refresh(){
+        if(Math.floor(gamePlayer.icon/100000)!==306){last=null;return;}
+        var img=button.getNormalImage();
+        if(img && img!==last){last=img;runBaryon306(img);
+            img.setAnchorPoint(0.5,0.5);img.setPosition(button.width/2,button.height/2+5);img.setScale(0.94);}
+    }
+    refresh();button.schedule(refresh,0.15);
+}
+function runBaryon306(sprite) {
+    if(!sprite||sprite._bar306)return;
+    var tex=cc.textureCache.addImage('res/avatar_frames/animated-307.png');
+    if(!tex)return;
+    var i=0;
+    sprite._bar306=tick;
+    sprite.setTexture(tex);
+    function tick(){
+        if(sprite._bar306!==tick){sprite.unschedule(tick);return;}
+        sprite.setTextureRect(cc.rect(1+218*(i%5),1+251*Math.floor(i/5),216,249));
+        i=(i+1)%20;
+    }
+    tick();sprite.schedule(tick,1/12);
+}
+(function(){
+    var init=NumUnit.initImage;
+    NumUnit.initImage=function(x,y,key){
+        var sprite=init.apply(this,arguments);
+        if(sprite&&x===120&&arguments[3]&&y===arguments[3].height-70&&/^#item_/.test(key)){
+            var frame=sprite.setSpriteFrame;
+            sprite.setSpriteFrame=function(k){
+                this._bar306=false;
+                frame.call(this,k);
+                this.scale=0.75;this.y=y;
+                if(k==='item_306.png'){runBaryon306(this);this.scale=0.75;this.y=y-14;}
+            };
+            if(key==='#item_306.png'){runBaryon306(sprite);sprite.scheduleOnce(function(){if(sprite._bar306){sprite.scale=0.75;sprite.y=y-14;}},0);}
+        }else if(key==='#item_306.png')runBaryon306(sprite);
+        return sprite;
+    };
+    var button=NumUnit.initButtonUI;
+    NumUnit.initButtonUI=function(key){
+        var b=button.apply(this,arguments);
+        if(key==='#item_306.png'){
+            var img=b.getVirtualRenderer && b.getVirtualRenderer();
+            if(img && img.setTextureRect && img.setTexture)runBaryon306(img);
+            else {
+                var cache=cc.spriteFrameCache,tex=cc.textureCache.addImage('res/avatar_frames/animated-307.png'),i=0;
+                function step(){
+                    var name='qa_bar306_'+i+'.png';
+                    if(!cache.getSpriteFrame(name))cache.addSpriteFrame(new cc.SpriteFrame(tex,cc.rect(1+218*(i%5),1+251*Math.floor(i/5),216,249)),name);
+                    b.loadTextureNormal(name,ccui.Widget.PLIST_TEXTURE);
+                    i=(i+1)%20;
+                }
+                step();b.schedule(step,1/12);
+            }
+        }
+        return b;
+    };
+})();
+function prepareHaku19190(){
+    var cache=cc.spriteFrameCache,name='head_19190.jpg';
+    if(!cache.getSpriteFrame(name)){
+        var tex=cc.textureCache.addImage('res/avatar_frames/haku.png');
+        if(!tex)return;
+        var f=new cc.SpriteFrame(tex,cc.rect(0,0,128,128));
+        cache.addSpriteFrame(f,name);
+        cache.addSpriteFrame(f,'item_19190.jpg');
+    }
+    if(typeof Config==='undefined'||!Config.item)return;
+    if(!Config.item[91990]){
+        var item=new ConfigItem();
+        item.id=91990;item.icon_id='19190';item.name='Avatar động Haku tháo mặt nạ';
+        item.item_type=11;item.quality=2;item.sell_price=0;item.desc='Đổi bằng 3.600 Xu Cược. Chọn trong Đổi avatar.';
+        Config.item[91990]=item;
+    }
+    if(Config.player_head&&!Config.player_head[19190])Config.player_head[19190]={icon_id:19190,hero_id:0,type1:0,type2:0,type3:1,item_id:91990,itme_id:91990,scale:1};
+}
+function animateHaku19190(img,lobby){
+    var n=0,active=false;
+    function tick(){
+        if(lobby && gamePlayer.icon%100000!==19190){
+            if(active){img.setSpriteFrame(gamePlayer.getIcon(null,true));img.scale=lobby===2?0.75:0.8;active=false;}
+            return;
+        }
+        if(!active){img.setTexture(cc.textureCache.addImage('res/avatar_frames/haku.png'));active=true;}
+        img.scale=lobby===true?0.7:0.64;
+        img.setTextureRect(cc.rect((n%10)*128,Math.floor(n/10)*128,128,128));n=(n+1)%80;
+    }
+    tick();img.schedule(tick,0.05);
+}
+(function(){
+    var send=Netty.prototype.sendPackage;
+    Netty.prototype.sendPackage=function(){
+        prepareHaku19190();
+        return send.apply(this,arguments);
+    };
+    var init=NumUnit.initImage;
+    NumUnit.initImage=function(x,y,key){
+        var isHaku=key==='#head_19190.jpg'||key==='#item_19190.jpg';
+        if(isHaku)prepareHaku19190();
+        var img=init.apply(this,arguments);
+        if(img&&x===120&&arguments[3]&&y===arguments[3].height-70&&/^#head_/.test(key))animateHaku19190(img,2);
+        else if(isHaku&&img&&!(x===55&&y===WINSIZE.height-60))animateHaku19190(img,false);
+        return img;
+    };
+})();
+if(typeof ActivityItemRender!=='undefined'){
+    (function(){
+        var row=ActivityItemRender.prototype.init_bg;
+        ActivityItemRender.prototype.init_bg=function(){
+            var r=row.apply(this,arguments),d=this._data;
+            if(d&&d.kind==80361&&d.id>=15836300&&d.id<=15836313)
+                NumUnit.initLabelYellow(-230,-19,this,17,'3.600 Xu Cược');
+            return r;
+        };
+    })();
+}
+if(typeof SelectHeadView!=='undefined'){
+    (function(){
+        var scroll=SelectHeadView.prototype.initScroll;
+        SelectHeadView.prototype.initScroll=function(){
+            prepareHaku19190();
+            var list=Config.player_head;
+            var heads={0:list[19190]};
+            for(var key in list)if(key!='19190')heads[key]=list[key];
+            Config.player_head=heads;
+            try{return scroll.apply(this,arguments);}
+            finally{Config.player_head=list;}
+        };
+    })();
+}
+/* BAR306 END */
