@@ -8670,7 +8670,7 @@ var SS1Decorations = (function () {
             if (!Config.item[item.id]) Config.item[item.id] = {id:item.id, name:item.name, icon_id:"1004", item_type:5, quality:4, sell_price:0, desc:"Trang bị trong Hồ sơ > Trang trí."};
         });
     }
-    var sheets = {frame: [180, 180], title: [252, 86]};
+    var sheets = {frame: [180, 180], title: [252, 86], rain: [640, 96]};
     var cachedFrames = {};
     var kingSet = SS1ChatStyleItems.filter(function (item) { return item.set === 'king-of-ss1'; });
 
@@ -8678,8 +8678,8 @@ var SS1Decorations = (function () {
         if (cachedFrames[kind]) return cachedFrames[kind];
         var size = sheets[kind], result = [];
         var texture = 'res/ss1/' + kind + '.png';
-        for (var i = 0; i < 36; i++) {
-            var frame = new cc.SpriteFrame(texture, cc.rect(i % 6 * size[0], Math.floor(i / 6) * size[1], size[0], kind === 'title' ? 70 : size[1]));
+        for (var i = 0; i < (kind==="rain"?32:36); i++) {
+            var frame = new cc.SpriteFrame(texture, cc.rect(i % (kind==="rain"?4:6) * size[0], Math.floor(i / (kind==="rain"?4:6)) * size[1], size[0], kind === 'title' ? 70 : size[1]));
             var name = 'ss1_' + kind + '_' + i;
             cc.spriteFrameCache.addSpriteFrame(frame, name);
             result.push(name);
@@ -8689,6 +8689,7 @@ var SS1Decorations = (function () {
     }
 
     function animate(parent, kind, x, y, width) {
+        if(kind==="rain") width*=1.28;
         var sequence = frames(kind);
         var node = cc.Sprite.create('#' + sequence[0]);
         node.setPosition(x, kind === 'title' ? y + 8 * width / sheets[kind][0] : y);
@@ -8698,7 +8699,7 @@ var SS1Decorations = (function () {
         node.schedule(function () {
             step = (step + 1) % sequence.length;
             node.setSpriteFrame(sequence[step]);
-        }, 1 / 15);
+        }, kind==="rain"?0.05:1/15);
         return node;
     }
 
@@ -8795,6 +8796,7 @@ var SS1Decorations = (function () {
             var self = this;
             this._tabs.removeAllChildren();
             [['background', 'Nền chat'], ['border', 'Viền chat'], ['title', 'Danh hiệu']].forEach(function (tab, index) {
+                if(self._data && self._data.rain_only && tab[0]!=='title')return;
                 var active = self._kind === tab[0];
                 var button = NumUnit.initButtonUI(active ? ChatRes.tabs_chat_down : ChatRes.tabs_chat_up, ChatRes.tabs_chat_down, function () {
                     if (self._kind === tab[0]) return;
@@ -8803,7 +8805,7 @@ var SS1Decorations = (function () {
                     self.renderTabs();
                     self.renderOptions();
                 }, self);
-                button.setPosition(155 + index * 200, 340);
+                button.setPosition(self._data && self._data.rain_only ? 355 : 155 + index * 200, 340);
                 self._tabs.addChild(button);
                 NumUnit.initLabel(button.x, button.y, self._tabs, 21, tab[1], active ? gameColor.gold : cc.color.WHITE);
             });
@@ -8811,7 +8813,7 @@ var SS1Decorations = (function () {
         refresh: function (params) {
             var self = this;
             request(this, params, function (data) {
-                self._data = data;
+                self._data = data; if(data.rain_only){ self._kind='title'; self.renderTabs(); }
                 self._changed(data.selected.title);
                 self.renderOptions();
             });
@@ -8820,7 +8822,7 @@ var SS1Decorations = (function () {
             if (!this._data) return;
             var self = this, kind = this._kind, data = this._data;
             this._options.removeAllChildren();
-            var items = kind === 'title' ? [{id: 1, name: 'KING OF SS1'}] : SS1ChatStyleItems.filter(function (item) {
+            var items = kind === 'title' ? (data.rain_only?[]:[{id:1,name:'KING OF SS1'}]).concat(data.owns_rain?[{id:2,name:'Đệ Nhất Làng Mưa'}]:[]) : SS1ChatStyleItems.filter(function (item) {
                 return item.kind === kind;
             });
             var equipped = data.selected[kind] || 0;
@@ -8831,7 +8833,7 @@ var SS1Decorations = (function () {
             list.setPosition(22, 26);
             this._options.addChild(list);
             function owned(item) {
-                return item.id === 0 || (kind === 'title' ? data.owns_title : data.owned.indexOf(item.id) !== -1);
+                return item.id === 0 || (kind === 'title' ? (item.id===2 ? data.owns_rain : data.owns_title) : data.owned.indexOf(item.id) !== -1);
             }
             items.concat([{id: 0, name: 'Mặc định'}]).forEach(function (option) {
                 var row = new ccui.Layout();
@@ -8844,7 +8846,7 @@ var SS1Decorations = (function () {
                 var chip = cc.Node.create();
                 chip.setPosition(39, 44);
                 row.addChild(chip, 2);
-                if (kind === 'title' && option.id) animate(chip, 'title', 0, 0, 49);
+                if (kind === 'title' && option.id) animate(chip, Number(option.id)===2?'rain':'title', 0, 0, 49);
                 else if (option.id) {
                     var style = {background: 0, border: 0};
                     style[kind] = option.id;
@@ -8880,9 +8882,9 @@ var SS1Decorations = (function () {
             backing.setScaleY(105 / backing.height);
             paintChatStyle(preview, selectedStyle, 0, 0, 354, 105, true);
             var name = NumUnit.initLabel(-158, 19, preview, 20, gamePlayer.team_name || 'Nhẫn giả', gameColor.gold, null, 0, 0, 0, 0.5);
-            if (Number(selectedStyle.title) === 1 && name.width > 180) name.setScaleX(180 / name.width);
+            if (Number(selectedStyle.title) > 0 && name.width > 180) name.setScaleX(180 / name.width);
             NumUnit.initLabel(-158, -17, preview, 20, 'Tin nhắn mẫu', cc.color.WHITE, null, 0, 0, 0, 0.5);
-            if (Number(selectedStyle.title) === 1) animate(preview, 'title', 94, 19, 124);
+            if (Number(selectedStyle.title) > 0) animate(preview, Number(selectedStyle.title)===2?'rain':'title', 94, 19, 124);
             var menu = cc.Menu.create();
             menu.setPosition(0, 0);
             this._options.addChild(menu, 1);
@@ -8926,7 +8928,7 @@ var SS1Decorations = (function () {
             var self = this, bg = this._bg;
             function preview(id) {
                 if (self._ss1TitlePreview) self._ss1TitlePreview.removeFromParent(true);
-                self._ss1TitlePreview = Number(id) === 1 ? animate(bg, 'title', bg.width - 122, bg.height - 195, 132) : null;
+                self._ss1TitlePreview = Number(id) > 0 ? animate(bg, Number(id)===2?'rain':'title', bg.width - 122, bg.height - 195, 132) : null;
             }
             request(this, [], function (data) {
                 if (!data.available) return;
@@ -8981,7 +8983,7 @@ var SS1Decorations = (function () {
                     paintChatStyle(style, row.chat_style, panel.width / 2, panel.height / 2, panel.width, panel.height, true);
                 }
             }
-            if (Number(row.player_title_id) !== 1) return;
+            if (!Number(row.player_title_id)) return;
             if (layout === 'cross') rankTitle(this, row, 541, size.height / 2, 156);
             else if (layout === 'boss') rankTitle(this, row, 470, size.height * 0.73, 127);
             else if (layout === 'tower') rankTitle(this, row, size.width - 151, size.height * 0.68, 145);
@@ -8996,15 +8998,16 @@ var SS1Decorations = (function () {
     }
 
     function chatTitle(row, x, right, y) {
-        if (Number(row._obj.player_title_id) !== 1) return x;
+        if (!Number(row._obj.player_title_id)) return x;
         var width = Math.min(162, right - x - 10);
         if (width < 72) return x;
-        animate(row, 'title', x + 10 + width / 2, y, width);
+        if(Number(row._obj.player_title_id)===2) width*=0.92;
+        animate(row, Number(row._obj.player_title_id)===2?'rain':'title', x + 10 + width / 2, y, width);
         return x + 10 + width;
     }
 
     function rankTitle(parent, row, x, y, width) {
-        if (Number(row.player_title_id) === 1) animate(parent, 'title', x, y, width);
+        if (Number(row.player_title_id) > 0) animate(parent, Number(row.player_title_id)===2?'rain':'title', x, y, width);
     }
 
     install();
@@ -9042,7 +9045,7 @@ if (typeof ChatContentItemRender !== "undefined") ChatContentItemRender.prototyp
         var nameLabel = NumUnit.initLabel(-this.width/2 + 115, headImg.y + 16, this, 22, pName, gameColor.gold, null, 0, 0, 0, 0.5);
 
         var titleRight = this.width / 2 - 86;
-        var maxNameWidth = titleRight - nameLabel.x - (Number(this._obj.player_title_id) === 1 ? 172 : 0);
+        var maxNameWidth = titleRight - nameLabel.x - (Number(this._obj.player_title_id) > 0 ? 172 : 0);
         if (nameLabel.width > maxNameWidth) nameLabel.setScaleX(maxNameWidth / nameLabel.width);
         var nameEnd = nameLabel.x + nameLabel.width * nameLabel.getScaleX();
         SS1Decorations.chatTitle(this, nameEnd, titleRight, nameLabel.y);
@@ -18780,3 +18783,120 @@ if(typeof SelectHeadView!=='undefined'){
     })();
 }
 /* BAR306 END */
+
+/* ShinobiClaimThreeV1 */
+;(function(){
+ function install(){
+  if(typeof ActiveView==='undefined')return false;
+  var proto=ActiveView.prototype,select=proto.onSelect,exit=proto.onExit;
+  if(proto._threeInstalled)return true;
+  proto._threeInstalled=true;
+  function supported(d){
+   return d && ({5:1060,6:1070,12:1050})[+d.types]===+d.kind;
+  }
+  function eligible(v){
+   var d=v._data,out=[],seen={};
+   if(!supported(d))return out;
+   v._activitys.forEach(function(group){
+    group.forEach(function(r){
+     var target=parseInt(r.conditions,10);
+     if(r.types==d.types && r.kind==d.kind && +r.id>0 && !seen[r.id] &&
+        +r.has_received===0 && target>0 && +r.process>=target){
+      seen[r.id]=true;
+      out.push(r);
+     }
+    });
+   });
+   return out;
+  }
+  function sync(v){
+   var show=supported(v._data),b=v._threeButton;
+   if(!show){if(b)b.setVisible(false);return;}
+   if(!b){
+    var menu=cc.Menu.create();
+    menu.setPosition(0,0);
+    v._bg.addChild(menu,6);
+    b=v._threeButton=new cc.MenuItemImage(UiRes.button_middle_up,UiRes.button_middle_down,function(){claim(v);},v);
+    NumUnit.initLabelYellow(b.width/2,b.height/2,b,23,'Nhận tất cả');
+    b.setScale(133/b.width);
+    b.setPosition(808,v._bg.height-69);
+    menu.addChild(b);
+   }
+   var ready=!v._claimPending && eligible(v).length>0;
+   b.setVisible(true);
+   b.setEnabled(ready);
+   b.setOpacity(ready?255:135);
+  }
+  function claim(v){
+   if(v._claimPending || v._threeStop)return;
+   var rows=eligible(v);
+   if(!rows.length)return;
+   var dispatcher=EventDispatcher.shared(),cmd=SVRCMD.ReceivedEventAward;
+   var n=0,items=[],current,done=false;
+   v._claimPending=true;
+   sync(v);
+   Loading.add();
+   function timeout(){finish(true,false);}
+   function finish(failed,closing){
+    if(done)return;
+    done=true;
+    dispatcher.removeListenerByDelgate(v,cmd);
+    v.unschedule(timeout);
+    v._claimPending=false;
+    v._threeStop=null;
+    Loading.remove();
+    if(closing)return;
+    var tag=v._selectedBtnTag;
+    v.initScroll();
+    var btn=v._findBtnByTag(tag);
+    if(btn)v.onSelect(btn);else sync(v);
+    if(n)v.addChild(new ExchangeRewardView(items,'Đã nhận '+n+' mốc',''),20);
+    if(failed)NumUnit.prompts('Đã dừng nhận quà. Mở lại sự kiện để kiểm tra.');
+   }
+   v._threeStop=function(){finish(false,true);};
+   function next(){
+    current=rows[n];
+    v.scheduleOnce(timeout,15);
+    Netty.shared().sendPackage(cmd,[current.types,current.id,1]);
+   }
+   dispatcher.addListener(cmd,function(name,pkt){
+    if(done)return;
+    if(!pkt || pkgReader.getPkgError(pkt) || !pkt.data || +pkt.data.id!==+current.id){
+     finish(true,false);return;
+    }
+    v.unschedule(timeout);
+    current.has_received=1;
+    current.items.forEach(function(item){
+     for(var j=0;j<items.length;j++){
+      if(items[j].type==item.type && items[j].item_id==item.item_id){
+       items[j].amount+=+item.amount;
+       return;
+      }
+     }
+     var copy={};
+     for(var k in item)if(item.hasOwnProperty(k))copy[k]=item[k];
+     copy.amount=+item.amount;
+     items.push(copy);
+    });
+    n++;
+    if(n===rows.length)finish(false,false);else next();
+   },v);
+   next();
+  }
+  proto.onSelect=function(){
+   var result=select.apply(this,arguments);
+   sync(this);
+   return result;
+  };
+  proto.onExit=function(){
+   if(this._threeStop)this._threeStop();
+   return exit.apply(this,arguments);
+  };
+  return true;
+ }
+ if(!install() && typeof MainSceneLayer!=='undefined'){
+  var orig=MainSceneLayer.prototype.initBg;
+  MainSceneLayer.prototype.initBg=function(){install();return orig.apply(this,arguments);};
+ }
+})();
+
