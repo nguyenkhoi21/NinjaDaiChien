@@ -3875,7 +3875,12 @@ var Cross3v3View = BaseLayer.extend({
 
     var roundNames = ["Vòng ngoài", "Top 16", "Tứ kết", "Bán kết", "Chung kết"];
 
+    function roundName(round) {
+        return round === 0 ? "Vòng loại" : roundNames[round - 1];
+    }
+
     function feederName(id) {
+        if (/^VL\d+$/.test(id || "")) return "vòng loại " + id.slice(2);
         var stages = /^(L|R)(16-|Q|S)([1-4]?)$/.exec(id || "");
         if (!stages) return /^M\d+$/.test(id || "") ? "trận " + id.slice(1) : "";
         var title = {"16-":"Top 16", Q:"tứ kết", S:"bán kết"}[stages[2]];
@@ -4290,6 +4295,7 @@ var Cross3v3View = BaseLayer.extend({
             this._mode = "bracket";
             this._matchTargets = [];
             this.initBetLeaderboard();
+            this.initQualifierButton();
             var touch = cc.EventListener.create({
                 event: cc.EventListener.TOUCH_ONE_BY_ONE,
                 swallowTouches: false,
@@ -4460,7 +4466,7 @@ var Cross3v3View = BaseLayer.extend({
                 var match = self._activeMatch;
                 if (self._mode === "bracket" || self._mode === "detail" && match &&
                     (match.betsEnabled || !match.canEnter && match.waitingForReferee && match.winner < 0) && !self._pendingReplay)
-                    Netty.shared().sendPackage("TournamentBracket", []);
+                    Netty.shared().sendPackage("TournamentBracket", ["vl"]);
             }, 4);
             EventDispatcher.shared().addListener("TournamentBracket", function (cmd, packet) {
                 if (pkgReader.getPkgError(packet)) {
@@ -4491,7 +4497,7 @@ var Cross3v3View = BaseLayer.extend({
                     }
                 }
             }, this);
-            Netty.shared().sendPackage("TournamentBracket", []);
+            Netty.shared().sendPackage("TournamentBracket", ["vl"]);
         },
 
         returnToBracket: function () {
@@ -4506,7 +4512,7 @@ var Cross3v3View = BaseLayer.extend({
             this._bracketLayer.removeAllChildren();
             this.showBracketChrome(true);
             this._status.setString("Đang tải sơ đồ Luận võ…");
-            Netty.shared().sendPackage("TournamentBracket", []);
+            Netty.shared().sendPackage("TournamentBracket", ["vl"]);
         },
 
         positionBracket: function (x, y) {
@@ -4535,6 +4541,7 @@ var Cross3v3View = BaseLayer.extend({
             });
             this._boardHeading.setVisible(visible);
             this._betRankButton.setVisible(visible && !!this._betRankingEnabled);
+            if (this._qualifierButton) this._qualifierButton.setVisible(visible && !!this._hasQualifiers);
             this._back.setVisible(!visible);
         },
 
@@ -4597,9 +4604,43 @@ var Cross3v3View = BaseLayer.extend({
             this._status.setString(tournament ? "" : "Sơ đồ Luận võ chưa được công bố.");
             if (!tournament) return;
 
+            // Cây có vòng loại (round 0): thêm một cột ngoài cùng mỗi cánh, vòng ngoài 8 cặp mỗi cánh.
+            var hasQual = tournament.matches.some(function (match) { return match.round === 0; });
+            // Vòng loại xem ở màn riêng (nút "Vòng loại"); cây chính giữ 9 cột.
+            if (!hasQual) this._qualifierView = false;
+            this._hasQualifiers = hasQual;
+            if (this._qualifierButton) {
+                this._qualifierButton.setVisible(hasQual);
+                this._qualifierLabel.setString(this._qualifierView ? "Cây đấu" : "Vòng loại");
+            }
+            var qualifierView = !!this._qualifierView;
+            var columnCount = 9, firstRound = 1, middleColumn = 4;
+            var outerRows = tournament.matches.filter(function (match) { return match.round === 1 && match.side === "left"; }).length;
             var top = WINSIZE.height - 107;
-            var stepX = (WINSIZE.width - 38) / 9;
-            var stepY = (top - 125) / 7;
+            var stepX = (WINSIZE.width - 38) / columnCount;
+            var stepY = (top - 125) / 7 * (outerRows > 7 ? 6 / (outerRows - 1) : 1);
+            var drawList = qualifierView ? [] : tournament.matches.filter(function (match) { return match.round !== 0; });
+            if (qualifierView) {
+                var feedOf = function (id) {
+                    var found = null;
+                    tournament.matches.forEach(function (match) {
+                        match.slots.forEach(function (slot, index) { if (slot.winnerOf === id) found = {id:match.id, index:index}; });
+                    });
+                    return found;
+                };
+                tournament.matches.forEach(function (match) {
+                    if (match.round === 0) { match.feeds = feedOf(match.id); drawList.push(match); }
+                });
+                tournament.matches.forEach(function (match) {
+                    if (match.round !== 1) return;
+                    match.slots.forEach(function (slot, index) {
+                        if (!slot.qualifierBye || !slot.player) return;
+                        drawList.push({id:"BYE-" + match.id, round:0, side:match.side, bestOf:1, pseudo:true,
+                            slots:[{player:slot.player}, {byeLabel:true}], score:[0, 0], winner:-1, phase:"waiting",
+                            games:[], feeds:{id:match.id, index:index}});
+                    });
+                });
+            }
 
             var positions = {};
             var columns = {};
@@ -4608,15 +4649,19 @@ var Cross3v3View = BaseLayer.extend({
             var lineLayer = new cc.DrawNode();
             var seals = [];
             layer.addChild(lineLayer);
-            tournament.matches.forEach(function (match) {
-                var column = match.side === "right" ? 9 - match.round : match.round - 1;
-                var x = 19 + stepX * (column + 0.5) + (match.round === 4 ? (column < 4 ? -4 : 4) : 0);
-                var sources = match.slots.map(function (slot) {
+            var qualifierStep = Math.min(66, (top - 90) / Math.max(1, drawList.length));
+            drawList.forEach(function (match) {
+                var column = qualifierView ? 0 : match.side === "right" ? columnCount - 1 - (match.round - firstRound) : match.round - firstRound;
+                var x = qualifierView ? WINSIZE.width / 2 - 70 :
+                    19 + stepX * (column + 0.5) + (match.round === 4 ? (column < middleColumn ? -4 : 4) : 0);
+                var sources = qualifierView || hasQual && match.round <= 1 ? [] : match.slots.map(function (slot) {
                     var point = positions[slot.winnerOf];
                     return point && {x:point.x, y:point.y, width:point.width, resolved:!!slot.player};
                 }).filter(Boolean);
                 var row = columns[column] || 0;
-                var y = sources.length ? sources.reduce(function (total, point) { return total + point.y; }, 0) / sources.length :
+                var feedTarget = null;
+                var y = qualifierView ? top - 50 - row * qualifierStep :
+                    sources.length ? sources.reduce(function (total, point) { return total + point.y; }, 0) / sources.length :
                     top - 37 - row * stepY;
                 var finalMatch = match.round === 5;
                 if (row === 0) {
@@ -4635,15 +4680,26 @@ var Cross3v3View = BaseLayer.extend({
                         tab.setScaleX(stepX * .92 / tab.width);
                         tab.setScaleY(19 / tab.height);
                     }
-                    var title = roundNames[match.round - 1];
+                    var title = roundName(match.round);
                     NumUnit.initLabelYellow(x, titleY, layer, finalMatch ? 13 : 12,
                         (finalMatch ? title.toUpperCase() : title) + " · BO" + match.bestOf);
                 }
                 columns[column] = row + 1;
-                var cardWidth = stepX * (finalMatch ? 1.04 : .88);
+                var cardWidth = qualifierView ? 240 : stepX * (finalMatch ? 1.04 : .88);
                 var cardHeight = finalMatch ? 74 : 43;
                 positions[match.id] = {x:x,y:y,width:cardWidth};
-                targets.push({x:x, y:y, width:cardWidth, height:cardHeight, match:match});
+                if (!match.pseudo) targets.push({x:x, y:y, width:cardWidth, height:cardHeight, match:match});
+                if (qualifierView && match.feeds) {
+                    var feedSide = match.side === "right" ? "nhánh phải" : "nhánh trái";
+                    NumUnit.initLabel(x + cardWidth / 2 + 12, y, layer, 13,
+                        (match.pseudo ? "Vào thẳng cặp " : "Người thắng vào cặp ") + match.feeds.id + " · " + feedSide,
+                        cc.color(219, 190, 160)).setAnchorPoint(cc.p(0, .5));
+                }
+                if (feedTarget) {
+                    var feedDirection = feedTarget.x > x ? 1 : -1;
+                    drawBracketWire(lineLayer, x + feedDirection * cardWidth / 2, y,
+                        feedTarget.x - feedDirection * feedTarget.width / 2, feedTarget.y, match.pseudo || match.winner >= 0);
+                }
                 sources.forEach(function (source, index) {
                     var direction = source.x < x ? 1 : -1;
                     var joint = drawBracketWire(lineLayer, source.x + direction*source.width/2, source.y,
@@ -4707,6 +4763,7 @@ var Cross3v3View = BaseLayer.extend({
                     var ink = wins ? cc.color(255, 224, 155) : !slot.player || match.winner >= 0 ?
                         cc.color(179, 159, 177) : cc.color(250, 235, 222);
                     var name = slot.player ? (slot.luckyBye ? "★ " : "") + slot.player.name :
+                        slot.byeLabel ? "Miễn đấu" : /^VL\d+$/.test(slot.winnerOf || "") ? "Chờ thắng " + slot.winnerOf :
                         (feederName(slot.winnerOf) ? "Chờ kết quả" : "Chờ tuyển thủ");
                     var font = finalMatch ? 15 : 14;
                     var nameX = left + (slot.player ? 25 : 8);
@@ -4819,7 +4876,7 @@ var Cross3v3View = BaseLayer.extend({
             var panelWidth = Math.min(1040, WINSIZE.width - 88);
             layer.removeAllChildren();
             drawDetailFrame(layer,cx,(top+86)/2,panelWidth,top-74);
-            NumUnit.initLabelYellow(cx, top - 11, layer, 25, roundNames[match.round - 1].toUpperCase() + " · BO" + match.bestOf);
+            NumUnit.initLabelYellow(cx, top - 11, layer, 25, roundName(match.round).toUpperCase() + " · BO" + match.bestOf);
             var names = match.slots.map(function (slot) {
                 return slot.player ? "S" + slot.player.serverId + " · " + slot.player.name : "Chờ kết quả " + feederName(slot.winnerOf);
             });
@@ -5291,7 +5348,7 @@ var Cross3v3View = BaseLayer.extend({
             this._faceoffClock = null;
             this._faceoffStarting = startIn;
             NumUnit.initLabelYellow(cx, top - 24, layer, 24, room.phase === "between" ? "CHỜ VÁN TIẾP THEO" : "PHÒNG CHỜ THI ĐẤU");
-            NumUnit.initLabel(cx, top - 51, layer, 15, roundNames[room.match.round - 1] + "  ·  BO" +
+            NumUnit.initLabel(cx, top - 51, layer, 15, roundName(room.match.round) + "  ·  BO" +
                 room.match.bestOf + "  ·  Ván " + (room.games.length + 1), cc.color(235, 201, 165));
             room.match.slots.forEach(function (slot, side) {
                 var player = slot.player, profile = room.profiles && room.profiles[side];
@@ -6015,6 +6072,27 @@ var Cross3v3View = BaseLayer.extend({
         }, 17);
         this._betRankButton.setLocalZOrder(5);
         this._betRankButton.setVisible(false);
+    };
+
+    LuanVoBracketView.prototype.initQualifierButton = function () {
+        var self = this;
+        var btn = NumUnit.initButtonUI(UiRes.button_small_up, UiRes.button_small_down, function () {
+            if (self._mode !== "bracket") return;
+            self._qualifierView = !self._qualifierView;
+            self._qualifierLabel.setString(self._qualifierView ? "Cây đấu" : "Vòng loại");
+            self._boardSnapshot = null;
+            self._zoom = 1;
+            self._bracketLayer.setScale(1);
+            self._bracketLayer.setPosition(0, 0);
+            self._status.setString("Đang tải…");
+            Netty.shared().sendPackage("TournamentBracket", ["vl"]);
+        }, this);
+        btn.setPosition(WINSIZE.width - 100, 33);
+        this.addChild(btn);
+        this._qualifierLabel = NumUnit.initLabelYellow(btn.width / 2, btn.height / 2, btn, 19, "Vòng loại");
+        this._qualifierButton = btn;
+        btn.setLocalZOrder(5);
+        btn.setVisible(false);
     };
 
     LuanVoBracketView.prototype.openBetLeaderboard = function () {
@@ -18900,3 +18978,42 @@ if(typeof SelectHeadView!=='undefined'){
  }
 })();
 
+
+; (function installFastTacticSync() {
+    if (typeof Player === "undefined" || typeof Netty === "undefined") return;
+    var player = Player.prototype;
+    if (player._fastTacticSyncV1 || typeof player.updatePlayerHeroTactics !== "function") return;
+    player._fastTacticSyncV1 = true;
+
+    // The server reads the first capability on each connection.
+    var send = Netty.prototype.sendPackage;
+    Netty.prototype.sendPackage = function (command, args) {
+        if (command !== "GetAllEvents" || typeof player.updateTacticsBatch !== "function" ||
+            typeof player.deleteTacticsBatch !== "function") {
+            return send.apply(this, arguments);
+        }
+        var flags = (args || []).filter(function (flag) { return flag !== "secret_batch_v1"; });
+        flags.unshift("secret_batch_v1");
+        return send.call(this, command, flags);
+    };
+
+    // Index the inventory once per refresh. Keep book, gem and tool order.
+    player.updatePlayerHeroTactics = function () {
+        var books = {}, gems = {};
+        for (var index in this.tactics) {
+            var item = this.tactics[index];
+            if (!item || !item.equipData || !item.heroId) continue;
+            var type = item.equipData.type;
+            if (type != Tactic.tacticType && type != Tactic.gemType) continue;
+            var groups = type == Tactic.tacticType ? books : gems;
+            var list = groups[item.heroId] || (groups[item.heroId] = []);
+            list.push({cfg: Config.skill[item.equipData.skill], level: item.level});
+        }
+        for (var key in this.getHeros) {
+            var hero = this.getHeros[key];
+            var id = hero.config.id;
+            hero._tacticSkills = (books[id] || []).concat(gems[id] || []);
+            hero.updateNinjaToolTactics();
+        }
+    };
+})();
