@@ -4295,7 +4295,6 @@ var Cross3v3View = BaseLayer.extend({
             this._mode = "bracket";
             this._matchTargets = [];
             this.initBetLeaderboard();
-            this.initQualifierButton();
             var touch = cc.EventListener.create({
                 event: cc.EventListener.TOUCH_ONE_BY_ONE,
                 swallowTouches: false,
@@ -4541,7 +4540,6 @@ var Cross3v3View = BaseLayer.extend({
             });
             this._boardHeading.setVisible(visible);
             this._betRankButton.setVisible(visible && !!this._betRankingEnabled);
-            if (this._qualifierButton) this._qualifierButton.setVisible(visible && !!this._hasQualifiers);
             this._back.setVisible(!visible);
         },
 
@@ -4604,43 +4602,27 @@ var Cross3v3View = BaseLayer.extend({
             this._status.setString(tournament ? "" : "Sơ đồ Luận võ chưa được công bố.");
             if (!tournament) return;
 
-            // Cây có vòng loại (round 0): thêm một cột ngoài cùng mỗi cánh, vòng ngoài 8 cặp mỗi cánh.
+            // Cây có vòng loại (round 0): thêm một cột ngoài cùng mỗi cánh, vẽ ngang hàng với cặp vòng ngoài mà người thắng vào.
             var hasQual = tournament.matches.some(function (match) { return match.round === 0; });
-            // Vòng loại xem ở màn riêng (nút "Vòng loại"); cây chính giữ 9 cột.
-            if (!hasQual) this._qualifierView = false;
-            this._hasQualifiers = hasQual;
-            if (this._qualifierButton) {
-                this._qualifierButton.setVisible(hasQual);
-                this._qualifierLabel.setString(this._qualifierView ? "Cây đấu" : "Vòng loại");
-            }
-            var qualifierView = !!this._qualifierView;
-            var columnCount = 9, firstRound = 1, middleColumn = 4;
-            var outerRows = tournament.matches.filter(function (match) { return match.round === 1 && match.side === "left"; }).length;
+            var columnCount = hasQual ? 11 : 9, firstRound = hasQual ? 0 : 1, middleColumn = (columnCount - 1) / 2;
+            var outerRow = {}, outerRows = {left:0, right:0}, feeds = {}, byes = [];
+            tournament.matches.forEach(function (match) {
+                if (match.round !== 1) return;
+                outerRow[match.id] = outerRows[match.side]++;
+                match.slots.forEach(function (slot, index) {
+                    if (/^VL\d+$/.test(slot.winnerOf || "")) feeds[slot.winnerOf] = match.id;
+                    if (!hasQual || !slot.qualifierBye || !slot.player) return;
+                    feeds["BYE-" + match.id + "-" + index] = match.id;
+                    byes.push({id:"BYE-" + match.id + "-" + index, round:0, side:match.side, bestOf:3, pseudo:true,
+                        slots:[{player:slot.player}, {byeLabel:true}], score:[0, 0], winner:-1, phase:"waiting", games:[]});
+                });
+            });
             var top = WINSIZE.height - 107;
-            var stepX = (WINSIZE.width - 38) / columnCount;
-            var stepY = (top - 125) / 7 * (outerRows > 7 ? 6 / (outerRows - 1) : 1);
-            var drawList = qualifierView ? [] : tournament.matches.filter(function (match) { return match.round !== 0; });
-            if (qualifierView) {
-                var feedOf = function (id) {
-                    var found = null;
-                    tournament.matches.forEach(function (match) {
-                        match.slots.forEach(function (slot, index) { if (slot.winnerOf === id) found = {id:match.id, index:index}; });
-                    });
-                    return found;
-                };
-                tournament.matches.forEach(function (match) {
-                    if (match.round === 0) { match.feeds = feedOf(match.id); drawList.push(match); }
-                });
-                tournament.matches.forEach(function (match) {
-                    if (match.round !== 1) return;
-                    match.slots.forEach(function (slot, index) {
-                        if (!slot.qualifierBye || !slot.player) return;
-                        drawList.push({id:"BYE-" + match.id, round:0, side:match.side, bestOf:1, pseudo:true,
-                            slots:[{player:slot.player}, {byeLabel:true}], score:[0, 0], winner:-1, phase:"waiting",
-                            games:[], feeds:{id:match.id, index:index}});
-                    });
-                });
-            }
+            var stepX = (WINSIZE.width - (hasQual ? 16 : 38)) / columnCount;
+            var stepY = (top - 125) / 7 * (outerRows.left > 7 ? 6 / (outerRows.left - 1) : 1);
+            // Vòng loại vẽ trước để vòng ngoài nối được dây.
+            var drawList = tournament.matches.filter(function (match) { return match.round === 0; }).concat(byes,
+                tournament.matches.filter(function (match) { return match.round !== 0; }));
 
             var positions = {};
             var columns = {};
@@ -4649,18 +4631,15 @@ var Cross3v3View = BaseLayer.extend({
             var lineLayer = new cc.DrawNode();
             var seals = [];
             layer.addChild(lineLayer);
-            var qualifierStep = Math.min(66, (top - 90) / Math.max(1, drawList.length));
             drawList.forEach(function (match) {
-                var column = qualifierView ? 0 : match.side === "right" ? columnCount - 1 - (match.round - firstRound) : match.round - firstRound;
-                var x = qualifierView ? WINSIZE.width / 2 - 70 :
-                    19 + stepX * (column + 0.5) + (match.round === 4 ? (column < middleColumn ? -4 : 4) : 0);
-                var sources = qualifierView || hasQual && match.round <= 1 ? [] : match.slots.map(function (slot) {
-                    var point = positions[slot.winnerOf];
-                    return point && {x:point.x, y:point.y, width:point.width, resolved:!!slot.player};
+                var column = match.side === "right" ? columnCount - 1 - (match.round - firstRound) : match.round - firstRound;
+                var x = (hasQual ? 8 : 19) + stepX * (column + 0.5) + (match.round === 4 ? (column < middleColumn ? -4 : 4) : 0);
+                var sources = match.slots.map(function (slot, index) {
+                    var point = positions[slot.winnerOf] || match.round === 1 && positions["BYE-" + match.id + "-" + index];
+                    return point && {x:point.x, y:point.y, width:point.width, resolved:!!slot.player, index:index};
                 }).filter(Boolean);
                 var row = columns[column] || 0;
-                var feedTarget = null;
-                var y = qualifierView ? top - 50 - row * qualifierStep :
+                var y = match.round <= 1 ? top - 37 - (match.round ? outerRow[match.id] : outerRow[feeds[match.id]]) * stepY :
                     sources.length ? sources.reduce(function (total, point) { return total + point.y; }, 0) / sources.length :
                     top - 37 - row * stepY;
                 var finalMatch = match.round === 5;
@@ -4681,29 +4660,20 @@ var Cross3v3View = BaseLayer.extend({
                         tab.setScaleY(19 / tab.height);
                     }
                     var title = roundName(match.round);
-                    NumUnit.initLabelYellow(x, titleY, layer, finalMatch ? 13 : 12,
+                    var titleLabel = NumUnit.initLabelYellow(x, titleY, layer, finalMatch ? 13 : hasQual ? 11 : 12,
                         (finalMatch ? title.toUpperCase() : title) + " · BO" + match.bestOf);
+                    var titleRoom = stepX * (finalMatch ? .96 : .95);
+                    if (hasQual && titleLabel.width > titleRoom) titleLabel.setScaleX(titleRoom / titleLabel.width);
                 }
                 columns[column] = row + 1;
-                var cardWidth = qualifierView ? 240 : stepX * (finalMatch ? 1.04 : .88);
+                var cardWidth = stepX * (finalMatch ? 1.04 : hasQual ? .9 : .88);
                 var cardHeight = finalMatch ? 74 : 43;
                 positions[match.id] = {x:x,y:y,width:cardWidth};
                 if (!match.pseudo) targets.push({x:x, y:y, width:cardWidth, height:cardHeight, match:match});
-                if (qualifierView && match.feeds) {
-                    var feedSide = match.side === "right" ? "nhánh phải" : "nhánh trái";
-                    NumUnit.initLabel(x + cardWidth / 2 + 12, y, layer, 13,
-                        (match.pseudo ? "Vào thẳng cặp " : "Người thắng vào cặp ") + match.feeds.id + " · " + feedSide,
-                        cc.color(219, 190, 160)).setAnchorPoint(cc.p(0, .5));
-                }
-                if (feedTarget) {
-                    var feedDirection = feedTarget.x > x ? 1 : -1;
-                    drawBracketWire(lineLayer, x + feedDirection * cardWidth / 2, y,
-                        feedTarget.x - feedDirection * feedTarget.width / 2, feedTarget.y, match.pseudo || match.winner >= 0);
-                }
                 sources.forEach(function (source, index) {
                     var direction = source.x < x ? 1 : -1;
                     var joint = drawBracketWire(lineLayer, source.x + direction*source.width/2, source.y,
-                        x - direction*cardWidth/2, y, source.resolved);
+                        x - direction*cardWidth/2, match.round === 1 ? y + (source.index ? -10 : 10) : y, source.resolved);
                     if (sources.length === 2 && !finalMatch && index === 0) seals.push(joint);
                 });
                 var live = match.winner < 0 && ["draft", "packing", "locked", "running", "between"].indexOf(match.phase) >= 0;
@@ -4763,15 +4733,15 @@ var Cross3v3View = BaseLayer.extend({
                     var ink = wins ? cc.color(255, 224, 155) : !slot.player || match.winner >= 0 ?
                         cc.color(179, 159, 177) : cc.color(250, 235, 222);
                     var name = slot.player ? (slot.luckyBye ? "★ " : "") + slot.player.name :
-                        slot.byeLabel ? "Miễn đấu" : /^VL\d+$/.test(slot.winnerOf || "") ? "Chờ thắng " + slot.winnerOf :
+                        slot.byeLabel ? "Miễn đấu" :
                         (feederName(slot.winnerOf) ? "Chờ kết quả" : "Chờ tuyển thủ");
-                    var font = finalMatch ? 15 : 14;
-                    var nameX = left + (slot.player ? 25 : 8);
-                    if (slot.player) NumUnit.initLabel(left + 15, py, layer, 10, "S" + slot.player.serverId,
+                    var font = finalMatch ? (hasQual ? 14 : 15) : hasQual ? 12 : 14;
+                    var nameX = left + (slot.player ? (hasQual && !finalMatch ? 22 : 25) : 8);
+                    if (slot.player) NumUnit.initLabel(left + (hasQual && !finalMatch ? 13 : 15), py, layer, hasQual ? 9 : 10, "S" + slot.player.serverId,
                         wins ? cc.color(239, 181, 111) : cc.color(179, 158, 188));
                     var caption = NumUnit.initLabel(nameX, py, layer, font, name, ink);
                     var available = (hasScore ? scoreDivider - 2 : right - 5) - nameX;
-                    var minScale = finalMatch ? .86 : .91;
+                    var minScale = hasQual ? .8 : finalMatch ? .86 : .91;
                     while (caption.width * minScale > available && name.length > 3) {
                         name = name.slice(0, -1);
                         caption.setString(name + "…");
@@ -4780,6 +4750,19 @@ var Cross3v3View = BaseLayer.extend({
                     caption.setAnchorPoint(cc.p(0,.5));
                     caption.setPosition(nameX,py);
                     if (hasScore) NumUnit.initLabel(right - 11.5, py, layer, font, String(match.score[index]), ink);
+                });
+                // Nhãn hạt giống 1 ở vòng ngoài; "Đặc quyền" khi đối thủ đến từ vòng loại hoặc được miễn vòng loại.
+                if (match.round === 1 && !live) match.slots.forEach(function (slot, index) {
+                    if (slot.seed !== 1) return;
+                    var rival = match.slots[1 - index];
+                    var favoured = /^VL\d+$/.test(rival.winnerOf || "") || !!rival.qualifierBye;
+                    var tagWidth = favoured ? 76 : 36;
+                    var tagX = x - (match.betsOpen && favoured ? 6 : 0), tagY = y + (index ? -1 : 1) * (cardHeight / 2 + 1);
+                    var tag = new cc.DrawNode();
+                    bracketPlate(tag, tagX, tagY, tagWidth, 10, 3, favoured ? cc.color(240, 178, 78) : cc.color(178, 148, 226),
+                        favoured ? cc.color(255, 221, 150) : cc.color(218, 198, 250));
+                    layer.addChild(tag);
+                    NumUnit.initLabel(tagX, tagY, layer, 8, favoured ? "Seed 1 (Đặc quyền)" : "Seed 1", cc.color(44, 24, 40));
                 });
                 if (match.betsOpen) {
                     var badgeX = right - 9, badgeY = y + cardHeight/2 - 3;
@@ -6072,27 +6055,6 @@ var Cross3v3View = BaseLayer.extend({
         }, 17);
         this._betRankButton.setLocalZOrder(5);
         this._betRankButton.setVisible(false);
-    };
-
-    LuanVoBracketView.prototype.initQualifierButton = function () {
-        var self = this;
-        var btn = NumUnit.initButtonUI(UiRes.button_small_up, UiRes.button_small_down, function () {
-            if (self._mode !== "bracket") return;
-            self._qualifierView = !self._qualifierView;
-            self._qualifierLabel.setString(self._qualifierView ? "Cây đấu" : "Vòng loại");
-            self._boardSnapshot = null;
-            self._zoom = 1;
-            self._bracketLayer.setScale(1);
-            self._bracketLayer.setPosition(0, 0);
-            self._status.setString("Đang tải…");
-            Netty.shared().sendPackage("TournamentBracket", ["vl"]);
-        }, this);
-        btn.setPosition(WINSIZE.width - 100, 33);
-        this.addChild(btn);
-        this._qualifierLabel = NumUnit.initLabelYellow(btn.width / 2, btn.height / 2, btn, 19, "Vòng loại");
-        this._qualifierButton = btn;
-        btn.setLocalZOrder(5);
-        btn.setVisible(false);
     };
 
     LuanVoBracketView.prototype.openBetLeaderboard = function () {
@@ -18734,9 +18696,14 @@ function bindBaryonMenu306(button) {
         if(Math.floor(gamePlayer.icon/100000)!==306){last=null;return;}
         var img=button.getNormalImage();
         if(img && img!==last){last=img;runBaryon306(img);
-            img.setAnchorPoint(0.5,0.5);img.setPosition(button.width/2,button.height/2+5);img.setScale(0.94);}
+            placeBaryon306(img,button.width/2,button.height/2,1);}
     }
     refresh();button.schedule(refresh,0.15);
+}
+// Lòng khung nằm lệch tâm ô ảnh 2,5 px sang phải và 6,5 px xuống dưới; khung tĩnh còn để lại độ lệch riêng nên phải xóa trước.
+function placeBaryon306(sprite,x,y,scale){
+    cc.Sprite.prototype.setSpriteFrame.call(sprite,new cc.SpriteFrame(cc.textureCache.addImage('res/avatar_frames/animated-307.png'),cc.rect(1,1,216,249)));
+    sprite.setAnchorPoint(0.5,0.5);sprite.setScale(scale);sprite.setPosition(x-2.5*scale,y+6.5*scale);
 }
 function runBaryon306(sprite) {
     if(!sprite||sprite._bar306)return;
@@ -18761,10 +18728,10 @@ function runBaryon306(sprite) {
             sprite.setSpriteFrame=function(k){
                 this._bar306=false;
                 frame.call(this,k);
-                this.scale=0.75;this.y=y;
-                if(k==='item_306.png'){runBaryon306(this);this.scale=0.75;this.y=y-14;}
+                this.scale=0.75;this.x=x;this.y=y;
+                if(k==='item_306.png'){runBaryon306(this);placeBaryon306(this,x,y,0.75);}
             };
-            if(key==='#item_306.png'){runBaryon306(sprite);sprite.scheduleOnce(function(){if(sprite._bar306){sprite.scale=0.75;sprite.y=y-14;}},0);}
+            if(key==='#item_306.png'){runBaryon306(sprite);sprite.scheduleOnce(function(){if(sprite._bar306)placeBaryon306(sprite,x,y,0.75);},0);}
         }else if(key==='#item_306.png')runBaryon306(sprite);
         return sprite;
     };
