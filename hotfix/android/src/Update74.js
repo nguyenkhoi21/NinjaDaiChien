@@ -6876,6 +6876,7 @@ var Cross3v3View = BaseLayer.extend({
         var icon_team = new cc.MenuItemImage(frame, frame, this.showPlayer, this);
         icon_team.setPosition(img_player.x, img_player.y);
         bindBaryonMenu306(icon_team);
+        if (cc.ss1FollowMenu) try { cc.ss1FollowMenu(icon_team); } catch (error) { cc.log("[SS1] " + error); }
         if (this.animateNoelAvatarFrame) this.animateNoelAvatarFrame(icon_team, true);
         icon_team.scale = 0.8;
 
@@ -8660,12 +8661,18 @@ var Cross3v3View = BaseLayer.extend({
 // SS1 decorations begin
 (function () {
     if (typeof BaseLayer === "undefined" || typeof gamePlayer === "undefined" || !gamePlayer || typeof SelectFrameView === "undefined" || typeof AboardView === "undefined" || typeof PkVo === "undefined") return;
-var SS1ChatStyleItems = [{"id":98101,"kind":"background","name":"Nền Lam Đêm","color":"#112745","accent":"#294775"},{"id":98102,"kind":"background","name":"Nền KING OF SS1","color":"#18162C","accent":"#51426F","set":"king-of-ss1"},{"id":98103,"kind":"border","name":"Viền KING OF SS1","color":"#F4E7FE","accent":"#8E78BA","set":"king-of-ss1"},{"id":98104,"kind":"border","name":"Viền Hoàng Kim","color":"#F3D398","accent":"#A97B48"}];
+var SS1ChatStyleItems = [{"id":98101,"kind":"background","name":"Nền Lam Đêm","color":"#112745","accent":"#294775"},{"id":98102,"kind":"background","name":"Nền KING OF SS1","color":"#18162C","accent":"#51426F","set":"king-of-ss1"},{"id":98103,"kind":"border","name":"Viền KING OF SS1","color":"#F4E7FE","accent":"#8E78BA","set":"king-of-ss1"},{"id":98104,"kind":"border","name":"Viền Hoàng Kim","color":"#F3D398","accent":"#A97B48"},{"id":98106,"kind":"background","name":"Nền KING OF SS2","color":"#111317","accent":"#C43422","set":"king-of-ss2"},{"id":98107,"kind":"border","name":"Viền KING OF SS2","color":"#F4E5C8","accent":"#C43422","set":"king-of-ss2"}];
 var SS1Decorations = (function () {
-    var frameId = 816;
+    var seasonFrames = {816: {sheet: 'frame', season: 'SS1'}, 817: {sheet: 'frame2', season: 'SS2'}};
+    var seasonFrameIds = [817, 816];
     function ensureSS1FrameConfig() {
-        if (typeof Config === "undefined" || !Config.item || Config.item[frameId]) return;
-        Config.item[frameId] = {id: frameId, name: "Khung Avatar SS1", icon_id: "816", item_type: 10, quality: 2, sell_price: 0, desc: "Khung avatar mùa SS1"};
+        if (typeof Config === "undefined" || !Config.item) return;
+        seasonFrameIds.forEach(function (id) {
+            if (!Config.item[id]) Config.item[id] = {id: id, name: "Khung Avatar " + seasonFrames[id].season, icon_id: String(id), item_type: 10, quality: 2, sell_price: 0, desc: "Khung avatar mùa " + seasonFrames[id].season};
+        });
+        [[98106, "Nền KING OF SS2"], [98107, "Viền KING OF SS2"], [98108, "Danh hiệu KING OF SS2"]].forEach(function (entry) {
+            if (!Config.item[entry[0]]) Config.item[entry[0]] = {id: entry[0], name: entry[1], icon_id: "1004", item_type: 5, quality: 4, sell_price: 0, desc: "Trang bị trong Hồ sơ > Trang trí."};
+        });
     }
     ensureSS1FrameConfig();
     if (typeof Config !== "undefined" && typeof Config.initItem === "function") {
@@ -8679,7 +8686,7 @@ var SS1Decorations = (function () {
     if (typeof Player !== "undefined" && typeof Player.prototype.updateItem === "function") {
         var updateSS1Inventory = Player.prototype.updateItem;
         Player.prototype.updateItem = function (data) {
-            if (data && Number(data.item_id) === frameId) ensureSS1FrameConfig();
+            if (data) ensureSS1FrameConfig();
             return updateSS1Inventory.apply(this, arguments);
         };
     }
@@ -8687,39 +8694,45 @@ var SS1Decorations = (function () {
         var initSS1FrameList = SelectFrameView.prototype.initData;
         SelectFrameView.prototype.initData = function () {
             ensureSS1FrameConfig();
-            this._ss1OwnedFrameShown = false;
+            this._ss1OwnedFrameShown = {};
             return initSS1FrameList.apply(this, arguments);
         };
         var addSS1FrameRow = SelectFrameView.prototype.addFrame;
         SelectFrameView.prototype.addFrame = function (config) {
-            if (Number(config.id) === frameId && this._ss1OwnedFrameShown) return;
+            var shown = this._ss1OwnedFrameShown || (this._ss1OwnedFrameShown = {}), self = this;
+            if (shown[Number(config.id)]) return;
             var result = addSS1FrameRow.apply(this, arguments);
-            if (Number(config.id) === 0 && gamePlayer.items.some(function (item) {
-                return Number(item.id) === frameId && item.amount > 0;
-            })) {
-                prepareFrame();
-                addSS1FrameRow.call(this, Config.item[frameId], false);
-                this._ss1OwnedFrameShown = true;
-            }
+            if (Number(config.id) === 0) seasonFrameIds.forEach(function (id) {
+                if (!gamePlayer.items.some(function (item) { return Number(item.id) === id && item.amount > 0; })) return;
+                prepareFrame(id);
+                addSS1FrameRow.call(self, Config.item[id], false);
+                shown[id] = true;
+            });
             return result;
         };
     }
     if (typeof Config !== "undefined" && Config.item) {
-        if (!Config.item[frameId]) Config.item[frameId] = {id:816, name:"Khung Avatar SS1", icon_id:"816", item_type:10, quality:2, sell_price:0, desc:"Khung avatar mùa SS1"};
+        ensureSS1FrameConfig();
         SS1ChatStyleItems.forEach(function (item) {
             if (!Config.item[item.id]) Config.item[item.id] = {id:item.id, name:item.name, icon_id:"1004", item_type:5, quality:4, sell_price:0, desc:"Trang bị trong Hồ sơ > Trang trí."};
         });
     }
-    var sheets = {frame: [180, 180], title: [252, 86], rain: [640, 96]};
+    // width, height, columns, frames, seconds per frame, visible height, height of the row itself (the rest spills over)
+    var sheets = {
+        frame: [180, 180, 6, 36, 1 / 15], title: [252, 86, 6, 36, 1 / 15, 70], rain: [640, 96, 4, 32, 0.05],
+        frame2: [180, 180, 6, 60, 1 / 20], title2: [360, 120, 6, 48, 1 / 16],
+        'chat-98106': [688, 96, 3, 36, 1 / 14], 'chat-98107': [688, 128, 3, 36, 1 / 14, 0, 96]
+    };
+    function titleKind(id) { return Number(id) === 3 ? 'title2' : Number(id) === 2 ? 'rain' : 'title'; }
     var cachedFrames = {};
-    var kingSet = SS1ChatStyleItems.filter(function (item) { return item.set === 'king-of-ss1'; });
+    var kingSet = SS1ChatStyleItems.filter(function (item) { return !!item.set; });
 
     function frames(kind) {
         if (cachedFrames[kind]) return cachedFrames[kind];
         var size = sheets[kind], result = [];
         var texture = 'res/ss1/' + kind + '.png';
-        for (var i = 0; i < (kind==="rain"?32:36); i++) {
-            var frame = new cc.SpriteFrame(texture, cc.rect(i % (kind==="rain"?4:6) * size[0], Math.floor(i / (kind==="rain"?4:6)) * size[1], size[0], kind === 'title' ? 70 : size[1]));
+        for (var i = 0; i < size[3]; i++) {
+            var frame = new cc.SpriteFrame(texture, cc.rect(i % size[2] * size[0], Math.floor(i / size[2]) * size[1], size[0], size[5] || size[1]));
             var name = 'ss1_' + kind + '_' + i;
             cc.spriteFrameCache.addSpriteFrame(frame, name);
             result.push(name);
@@ -8730,6 +8743,7 @@ var SS1Decorations = (function () {
 
     function animate(parent, kind, x, y, width) {
         if(kind==="rain") width*=1.28;
+        if (kind === 'title2') width *= 360 / 302.4;
         var sequence = frames(kind);
         var node = cc.Sprite.create('#' + sequence[0]);
         node.setPosition(x, kind === 'title' ? y + 8 * width / sheets[kind][0] : y);
@@ -8739,16 +8753,17 @@ var SS1Decorations = (function () {
         node.schedule(function () {
             step = (step + 1) % sequence.length;
             node.setSpriteFrame(sequence[step]);
-        }, kind==="rain"?0.05:1/15);
+        }, sheets[kind][4]);
         return node;
     }
 
-    function isFrame(icon) { return Math.floor(Number(icon) / 100000) === frameId; }
+    function frameOf(icon) { return Math.floor(Number(icon) / 100000); }
+    function isFrame(icon) { return !!seasonFrames[frameOf(icon)]; }
 
-    function prepareFrame() {
-        var name = 'item_' + frameId + '.png';
+    function prepareFrame(id) {
+        var name = 'item_' + id + '.png';
         if (!cc.spriteFrameCache.getSpriteFrame(name))
-            cc.spriteFrameCache.addSpriteFrame(cc.spriteFrameCache.getSpriteFrame(frames('frame')[0]), name);
+            cc.spriteFrameCache.addSpriteFrame(cc.spriteFrameCache.getSpriteFrame(frames(seasonFrames[id].sheet)[0]), name);
     }
 
     function request(owner, params, callback, command) {
@@ -8775,6 +8790,21 @@ var SS1Decorations = (function () {
         return sprite;
     }
 
+    function paintAnimatedStyle(parent, kind, x, y, width, height, depth, moving) {
+        var sequence = frames(kind), size = sheets[kind];
+        var node = cc.Sprite.create('#' + sequence[0]);
+        node.setPosition(x, y);
+        node.setScaleX(width / size[0]);
+        node.setScaleY(height / (size[6] || size[1]));
+        parent.addChild(node, depth);
+        if (!moving) return;
+        var step = 0;
+        node.schedule(function () {
+            step = (step + 1) % sequence.length;
+            node.setSpriteFrame(sequence[step]);
+        }, size[4]);
+    }
+
     function paintChatStyle(parent, style, x, y, width, height, animateStyle) {
         var painted = false;
         ['background', 'border'].forEach(function (kind, index) {
@@ -8782,6 +8812,11 @@ var SS1Decorations = (function () {
             var item = SS1ChatStyleItems.filter(function (entry) { return entry.id === id && entry.kind === kind; })[0];
             if (!item) return;
             var path = 'res/ss1/chat-' + id;
+            if (sheets['chat-' + id]) {
+                paintAnimatedStyle(parent, 'chat-' + id, x, y, width, height, -4 + index * 2, animateStyle);
+                painted = true;
+                return;
+            }
             styleSprite(parent, path + '.png', x, y, width, height, -4 + index * 2);
             if (animateStyle && item.set === 'king-of-ss1') {
                 var glint = styleSprite(parent, path + '-glint.png', x, y, width, height, -3 + index * 2);
@@ -8862,7 +8897,7 @@ var SS1Decorations = (function () {
             if (!this._data) return;
             var self = this, kind = this._kind, data = this._data;
             this._options.removeAllChildren();
-            var items = kind === 'title' ? (data.rain_only?[]:[{id:1,name:'KING OF SS1'}]).concat(data.owns_rain?[{id:2,name:'Đệ Nhất Làng Mưa'}]:[]) : SS1ChatStyleItems.filter(function (item) {
+            var items = kind === 'title' ? (data.rain_only?[]:[{id:3,name:'KING OF SS2',set:'king-of-ss2'},{id:1,name:'KING OF SS1',set:'king-of-ss1'}]).concat(data.owns_rain?[{id:2,name:'Đệ Nhất Làng Mưa'}]:[]) : SS1ChatStyleItems.filter(function (item) {
                 return item.kind === kind;
             });
             var equipped = data.selected[kind] || 0;
@@ -8873,7 +8908,7 @@ var SS1Decorations = (function () {
             list.setPosition(22, 26);
             this._options.addChild(list);
             function owned(item) {
-                return item.id === 0 || (kind === 'title' ? (item.id===2 ? data.owns_rain : data.owns_title) : data.owned.indexOf(item.id) !== -1);
+                return item.id === 0 || (kind === 'title' || item.title ? (item.id === 3 ? data.owned.indexOf(98108) >= 0 : item.id===2 ? data.owns_rain : data.owns_title) : data.owned.indexOf(item.id) !== -1);
             }
             items.concat([{id: 0, name: 'Mặc định'}]).forEach(function (option) {
                 var row = new ccui.Layout();
@@ -8886,7 +8921,7 @@ var SS1Decorations = (function () {
                 var chip = cc.Node.create();
                 chip.setPosition(39, 44);
                 row.addChild(chip, 2);
-                if (kind === 'title' && option.id) animate(chip, Number(option.id)===2?'rain':'title', 0, 0, 49);
+                if (kind === 'title' && option.id) animate(chip, titleKind(option.id), 0, 0, 49);
                 else if (option.id) {
                     var style = {background: 0, border: 0};
                     style[kind] = option.id;
@@ -8924,12 +8959,15 @@ var SS1Decorations = (function () {
             var name = NumUnit.initLabel(-158, 19, preview, 20, gamePlayer.team_name || 'Nhẫn giả', gameColor.gold, null, 0, 0, 0, 0.5);
             if (Number(selectedStyle.title) > 0 && name.width > 180) name.setScaleX(180 / name.width);
             NumUnit.initLabel(-158, -17, preview, 20, 'Tin nhắn mẫu', cc.color.WHITE, null, 0, 0, 0, 0.5);
-            if (Number(selectedStyle.title) > 0) animate(preview, Number(selectedStyle.title)===2?'rain':'title', 94, 19, 124);
+            if (Number(selectedStyle.title) > 0) animate(preview, titleKind(selectedStyle.title), 94, 19, 124);
             var menu = cc.Menu.create();
             menu.setPosition(0, 0);
             this._options.addChild(menu, 1);
-            var setOwned = data.owns_title && kingSet.every(function (item) { return data.owned.indexOf(item.id) !== -1; });
-            var setEquipped = Number(data.selected.title) === 1 && kingSet.every(function (item) { return data.selected[item.kind] === item.id; });
+            var setName = option.set || 'king-of-ss1';
+            var setItems = kingSet.filter(function (item) { return item.set === setName; });
+            var setTitle = setName === 'king-of-ss2' ? 3 : 1;
+            var setOwned = owned({id: setTitle, title: true}) && setItems.every(function (item) { return data.owned.indexOf(item.id) !== -1; });
+            var setEquipped = Number(data.selected.title) === setTitle && setItems.every(function (item) { return data.selected[item.kind] === item.id; });
             var canEquipSet = setOwned && !setEquipped;
             if (owned(option) && option.id !== equipped) {
                 pickerButton(menu, canEquipSet ? 414 : 504, 60, option.id === 0 ? 'Tháo' : 'Trang bị', function () {
@@ -8937,7 +8975,7 @@ var SS1Decorations = (function () {
                 }, self);
             }
             if (canEquipSet) pickerButton(menu, 594, 60, 'Trang bị cả bộ', function () {
-                self.refresh(['set', 'king-of-ss1']);
+                self.refresh(['set', setName]);
             }, self);
         },
         onExit: function () {
@@ -8949,17 +8987,17 @@ var SS1Decorations = (function () {
     function install() {
         var getFrame = gamePlayer.getFrame;
         gamePlayer.getFrame = function (icon) {
-            if (isFrame(icon || this.icon)) prepareFrame();
+            if (isFrame(icon || this.icon)) prepareFrame(frameOf(icon || this.icon));
             return getFrame.apply(this, arguments);
         };
         var addFrame = SelectFrameView.prototype.addFrame;
         SelectFrameView.prototype.addFrame = function (config) {
-            if (Number(config.id) === frameId) prepareFrame();
+            if (seasonFrames[Number(config.id)]) prepareFrame(Number(config.id));
             return addFrame.apply(this, arguments);
         };
         var onTip = SelectFrameView.prototype.onTip;
         SelectFrameView.prototype.onTip = function (target) {
-            if (Number(target.tag) === frameId) return NumUnit.prompts('Chưa sở hữu khung avatar SS1.');
+            if (seasonFrames[Number(target.tag)]) return NumUnit.prompts('Chưa sở hữu khung avatar ' + seasonFrames[Number(target.tag)].season + '.');
             return onTip.apply(this, arguments);
         };
         var initTeam = AboardView.prototype.initTeam;
@@ -8968,7 +9006,7 @@ var SS1Decorations = (function () {
             var self = this, bg = this._bg;
             function preview(id) {
                 if (self._ss1TitlePreview) self._ss1TitlePreview.removeFromParent(true);
-                self._ss1TitlePreview = Number(id) > 0 ? animate(bg, Number(id)===2?'rain':'title', bg.width - 122, bg.height - 195, 132) : null;
+                self._ss1TitlePreview = Number(id) > 0 ? animate(bg, titleKind(id), bg.width - 122, bg.height - 195, 132) : null;
             }
             request(this, [], function (data) {
                 if (!data.available) return;
@@ -9007,10 +9045,13 @@ var SS1Decorations = (function () {
     function hookRank(type, index, layout) {
         var ctor = type.prototype.ctor;
         type.prototype.ctor = function () {
+            builtAvatars = [];
             ctor.apply(this, arguments);
-            var row = arguments[index];
+            var row = arguments[index], avatars = builtAvatars;
+            builtAvatars = [];
             var size = this.getContentSize();
             if (!row) return;
+            if (row.chat_style && row.chat_style.border) avatars.forEach(function (avatar) { avatar.setScale(avatar.getScale() * 0.8); });
             if (row.chat_style && (row.chat_style.background || row.chat_style.border)) {
                 var panel = this.getChildren().filter(function (node) {
                     return node.x === 0 && node.y === 0 && Math.abs(node.width * node.getScaleX() - size.width) < 2 &&
@@ -9033,8 +9074,15 @@ var SS1Decorations = (function () {
 
     function chatFrame(row, button, icon, width) {
         if (!isFrame(icon)) return;
+        stopFrame(button);
         button.setOpacity(0);
-        animate(row, 'frame', button.x, button.y, width);
+        var style = row._obj && row._obj.chat_style;
+        try { if (typeof style === "string") style = JSON.parse(style); } catch (_) { style = null; }
+        var fit = style && style.border ? 0.9 : 1;
+        if (fit < 1) row.getChildren().forEach(function (node) {
+            if (node !== button && node.x === button.x && node.y === button.y) node.setScale(node.getScale() * fit);
+        });
+        animate(row, seasonFrames[frameOf(icon)].sheet, button.x, button.y, width * fit);
     }
 
     function chatTitle(row, x, right, y) {
@@ -9042,16 +9090,99 @@ var SS1Decorations = (function () {
         var width = Math.min(162, right - x - 10);
         if (width < 72) return x;
         if(Number(row._obj.player_title_id)===2) width*=0.92;
-        animate(row, Number(row._obj.player_title_id)===2?'rain':'title', x + 10 + width / 2, y, width);
+        animate(row, titleKind(row._obj.player_title_id), x + 10 + width / 2, y, width);
         return x + 10 + width;
     }
 
     function rankTitle(parent, row, x, y, width) {
-        if (Number(row.player_title_id) > 0) animate(parent, Number(row.player_title_id)===2?'rain':'title', x, y, width);
+        if (Number(row.player_title_id) > 0) animate(parent, titleKind(row.player_title_id), x, y, width);
+    }
+
+    // Season frames are drawn from the still 'item_<id>.png'; keep stepping the sheet on whatever shows it.
+    function seasonOf(key) {
+        var match = /^#?item_(\d+)\.png$/.exec(typeof key === 'string' ? key : '');
+        return match && seasonFrames[match[1]] ? Number(match[1]) : 0;
+    }
+
+    function playFrame(node, id, show) {
+        stopFrame(node);
+        if (!id) return;
+        var kind = seasonFrames[id].sheet, sequence = frames(kind), step = 0;
+        node._seasonTick = function () {
+            step = (step + 1) % sequence.length;
+            show(sequence[step]);
+        };
+        node.schedule(node._seasonTick, sheets[kind][4]);
+    }
+
+    function stopFrame(node) {
+        if (node._seasonTick) node.unschedule(node._seasonTick);
+        node._seasonTick = null;
+    }
+
+    function playSprite(sprite, key) {
+        var plain = cc.Sprite.prototype.setSpriteFrame;
+        function start(name) { playFrame(sprite, seasonOf(name), function (next) { plain.call(sprite, next); }); }
+        // The game may reuse the sprite for another frame, for example after "Đổi khung".
+        sprite.setSpriteFrame = function (next) {
+            stopFrame(this);
+            plain.call(this, next);
+            start(next);
+        };
+        start(key);
+    }
+
+    function followMenu(button) {
+        var last = null;
+        function refresh() {
+            if (!isFrame(gamePlayer.icon)) { last = null; return; }
+            var image = button.getNormalImage();
+            if (!image || image === last) return;
+            last = image;
+            playSprite(image, 'item_' + frameOf(gamePlayer.icon) + '.png');
+        }
+        refresh();
+        button.schedule(refresh, 0.15);
+    }
+
+    // Avatars with a season frame built since the list was last emptied; ranking rows use it to find theirs.
+    var builtAvatars = [];
+    function installMovingFrames() {
+        var initImage = NumUnit.initImage;
+        NumUnit.initImage = function (x, y, key, parent) {
+            if (seasonOf(key)) prepareFrame(seasonOf(key));
+            var sprite = initImage.apply(this, arguments);
+            var profile = x === 120 && parent && y === parent.height - 70 && /^#item_\d+\.png$/.test(key);
+            if (sprite && (seasonOf(key) || profile)) playSprite(sprite, key);
+            return sprite;
+        };
+        var initImageTwo = NumUnit.initImageTwo;
+        NumUnit.initImageTwo = function (x, y, portrait, frame) {
+            if (seasonOf(frame)) prepareFrame(seasonOf(frame));
+            var top = seasonOf(frame) ? cc.Sprite.create(frame) : null;
+            if (!top) return initImageTwo.apply(this, arguments);
+            var args = Array.prototype.slice.call(arguments);
+            args[3] = top;
+            var avatar = initImageTwo.apply(this, args);
+            playSprite(top, frame);
+            builtAvatars.push(avatar);
+            return avatar;
+        };
+        var initButtonUI = NumUnit.initButtonUI;
+        NumUnit.initButtonUI = function (key) {
+            if (seasonOf(key)) prepareFrame(seasonOf(key));
+            var button = initButtonUI.apply(this, arguments);
+            if (button && seasonOf(key)) playFrame(button, seasonOf(key), function (next) {
+                button.loadTextureNormal(next, ccui.Widget.PLIST_TEXTURE);
+            });
+            return button;
+        };
     }
 
     install();
-    return {chatFrame: chatFrame, chatTitle: chatTitle, rankTitle: rankTitle, animate: animate, isFrame: isFrame, renderChatStyle: renderChatStyle};
+    installMovingFrames();
+    cc.ss1FollowMenu = followMenu;
+    return {followMenu: followMenu, chatFrame: chatFrame, chatTitle: chatTitle, rankTitle: rankTitle, animate: animate, isFrame: isFrame, renderChatStyle: renderChatStyle};
 })();
 
 if (typeof ChatContentItemRender !== "undefined") ChatContentItemRender.prototype.init_bg = function() {
