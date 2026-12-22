@@ -18795,7 +18795,7 @@ var FourHeroTalents = {
     presenter.onHurtHandler = function (key, timepoint, unit, action) {
         var skill = action && action.skill;
         var id = skill && skill.config && Number(skill.config.id);
-        if ((id === 29211 || id === 39211) && unit && skill.effects && skill.effects.some(function (effect) {
+        if (false /* KAWAKI-RB: bo mua khoi V7 */ && (id === 29211 || id === 39211) && unit && skill.effects && skill.effects.some(function (effect) {
             return effect && effect.magicDmg > 0;
         })) {
             var character = this.getCharacterById(unit.id);
@@ -19115,3 +19115,34 @@ if(typeof SelectHeadView!=='undefined'){
         }
     };
 })();
+
+/* KAWAKI-RB-UI begin */
+;(function () {
+    if (typeof cc === "undefined" || !cc.spriteFrameCache) return;
+    var cache = cc.spriteFrameCache, PLIST = "res/character/kawaki_ui.plist", PNG = "res/character/kawaki_ui.png";
+    var NAMES = ["head_19200.jpg", "head_19201.jpg", "skill_192001.jpg", "skill_192002.jpg", "skill_192003.jpg",
+        "skill_192004.jpg", "skill_192005.jpg", "skill_192006.jpg", "skill_192007.jpg"];
+    var tex = null, busy = false, times = 0;
+    function force() {
+        if (busy || times > 30) return; busy = true; times++;
+        try {
+            for (var i = 0; i < NAMES.length; i++) if (cache.getSpriteFrame(NAMES[i])) cache.removeSpriteFrameByName(NAMES[i]);
+            if (cache.removeSpriteFramesFromFile) try { cache.removeSpriteFramesFromFile(PLIST); } catch (e1) {}
+            cache.addSpriteFrames(PLIST, PNG);
+            var f = cache.getSpriteFrame(NAMES[0]);
+            tex = f ? f.getTexture() : null;
+        } catch (e) { cc.log("[Kawaki RB] nap kawaki_ui loi: " + e); }
+        busy = false;
+    }
+    function check() {
+        try {
+            for (var i = 0; i < NAMES.length; i++) {
+                var f = cache.getSpriteFrame(NAMES[i]);
+                if (!f || !tex || f.getTexture() !== tex) { force(); return; }
+            }
+        } catch (e) {}
+    }
+    force();
+    if (typeof setInterval === "function") setInterval(check, 1500);
+})();
+/* KAWAKI-RB-UI end */
