@@ -18795,7 +18795,7 @@ var FourHeroTalents = {
     presenter.onHurtHandler = function (key, timepoint, unit, action) {
         var skill = action && action.skill;
         var id = skill && skill.config && Number(skill.config.id);
-        if (false /* KAWAKI-RB: bo mua khoi V7 */ && (id === 29211 || id === 39211) && unit && skill.effects && skill.effects.some(function (effect) {
+        if ((id === 29221 || id === 39221) /* KAWAKI-CU */ && unit && skill.effects && skill.effects.some(function (effect) {
             return effect && effect.magicDmg > 0;
         })) {
             var character = this.getCharacterById(unit.id);
@@ -19119,9 +19119,9 @@ if(typeof SelectHeadView!=='undefined'){
 /* KAWAKI-RB-UI begin */
 ;(function () {
     if (typeof cc === "undefined" || !cc.spriteFrameCache) return;
-    var cache = cc.spriteFrameCache, PLIST = "res/character/kawaki_ui.plist", PNG = "res/character/kawaki_ui.png";
+    var cache = cc.spriteFrameCache, PLIST = "res/character/kawaki_ui2.plist", PNG = "res/character/kawaki_ui2.png";
     var NAMES = ["head_19200.jpg", "head_19201.jpg", "skill_192001.jpg", "skill_192002.jpg", "skill_192003.jpg",
-        "skill_192004.jpg", "skill_192005.jpg", "skill_192006.jpg", "skill_192007.jpg"];
+        "skill_192004.jpg", "skill_192005.jpg", "skill_192006.jpg", "skill_192007.jpg", "head_19210.jpg", "head_19211.jpg", "item_19210.jpg", "skill_192101.jpg", "skill_192102.jpg", "skill_192103.jpg", "skill_192104.jpg", "skill_192105.jpg", "skill_192106.jpg", "skill_192107.jpg"];
     var tex = null, busy = false, times = 0;
     function force() {
         if (busy || times > 30) return; busy = true; times++;
