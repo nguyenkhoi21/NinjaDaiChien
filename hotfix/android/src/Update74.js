@@ -10662,6 +10662,7 @@ var BattleActionGenerater = cc.Class.extend({
     generate: function(actor, idea, attackGroup, defenceGroup, timepoint) {
         var rtn = [];
         FourHeroTalents.install();
+        BonTuongTalents.prepare(actor, idea, timepoint);
         if (idea.skill.config.id == 40801) {
             var enemies = actor.getAliveEnemy(BattleManager.shared().battleModle, false, false).slice();
             var actorX = actor.getCurPosition().x;
@@ -10678,6 +10679,19 @@ var BattleActionGenerater = cc.Class.extend({
         MuTalents.rememberTarget(actor, idea, BattleManager.shared().battleModle);
         idea._meiCast = actor.hero && actor.hero.config.id == 10450 ? [] : null;
         MeiTalents.prepareWall(actor, idea, BattleManager.shared().battleModle);
+        // RB8 Itachi 40122
+        if (idea.skill && idea.skill.config.id == 10120 && actor.hero && actor.hero.config.id == 10120) {
+            var rb8Skills = actor.hero.getSkills();
+            for (var rb8Index = 0; rb8Index < rb8Skills.length; rb8Index++) {
+                var rb8Skill = rb8Skills[rb8Index];
+                if (rb8Skill && rb8Skill.config.id == 40122) {
+                    idea.skill = rb8Skill;
+                    var rb8Enemies = actor.getAliveEnemy(BattleManager.shared().battleModle, false, false).slice();
+                    idea.appendTargets = rb8Enemies.filter(function(enemy){return enemy !== idea.target;});
+                    break;
+                }
+            }
+        }
         HakuTalentMechanics.beforeCast(this, actor, idea, timepoint);
 
         if (idea.target != null)
@@ -10701,6 +10715,7 @@ var BattleActionGenerater = cc.Class.extend({
 
         if (rtn.length) FourHeroTalents.beforeCast(this, actor, idea.skill, timepoint, BattleManager.shared());
         if (rtn.length) HiruzenTalents.cast(actor, idea, timepoint, BattleManager.shared().battleModle);
+        if (rtn.length) BonTuongTalents.cast(actor, idea, timepoint, BattleManager.shared().battleModle);
         return rtn;
     },
 
@@ -11281,6 +11296,11 @@ var BattleActionGenerater = cc.Class.extend({
             return act;
         }
         if (cfg.id == 10380 && effindex == 1 && FourHeroTalents.selected(actor, 40382)) vareffect = SKILLEFFECT_MAGICDAMAGE;
+        if (target.id > 0 && BonTuongTalents.blockControl(act, target, vareffect, timepoint)) {
+            ske.isactive = false;
+            ske.removePoint = 1;
+            return act;
+        }
         if ((timepoint < target._samehadaControlUntil && FourHeroTalents.isControl(vareffect)) ||
             (cfg.id == 40383 && (target.hasImmunity() || target.hasMagicImmunity() || timepoint < target._samehadaControlUntil))) {
             ske.isactive = false;
@@ -11626,6 +11646,7 @@ var BattleActionGenerater = cc.Class.extend({
         //===================================
 
         effval = HakuTalentMechanics.effectValue(sk, effindex, effval);
+        effval = BonTuongTalents.effectValue(act, effindex, effval);
         var efftime = 0;
         efftime = (cfg.getValByKey("time") +
             (sk.getLevel() - 1) * cfg.getValByKey("time_inc"));
@@ -11817,13 +11838,16 @@ var BattleActionGenerater = cc.Class.extend({
                 stat_add(ske, "physicDmg", act.dmgUpvalue);
                 stat_add(ske, "physicDmg", act.dmgUpPersent * ske.physicDmg - ske.physicDmg);
 
+                var statRaw = ske.physicDmg;
                 ske.physicDmg -= Math.max(target.physicDef, 0) / (cfg.getValByKey("dam_times") <= 0 ? 1 : cfg.getValByKey("dam_times"));
+                var statBase = ske.physicDmg;
                 if (ske.physicDmg <= 0)
                 {
                     ske.physicDmg = 1;
                 }
                 //检查物免buff
                 var pcObj = this.physicBuffCounter(actor, target, bm, timepoint, ske.physicDmg);
+                var statBefore = ske.physicDmg;
                 var pc = pcObj.v;
 
                 var cancrit = cfg.id != 47083 && this.canCrit(actor, actor.physicCirt * 100, true);
@@ -11863,6 +11887,7 @@ var BattleActionGenerater = cc.Class.extend({
                     {
                         ske.physicDmg -= pc;
                     }
+                    BattleStats.blocked(act, target, false, statRaw, statBase, statBefore, ske.physicDmg, pcObj.a);
 
                     //如果物防大于伤害，则仅造成1点伤害
                     if (ske.physicDmg < 1 && !target.allxishou)
@@ -12122,6 +12147,9 @@ var BattleActionGenerater = cc.Class.extend({
                 {
                     if (target.hero.config.id == 16301 && ske.physicDmg > 0) { ske.physicDmg = 1; }
                     if (timepoint < actor._snakeSageDamageUntil) stat_add(ske, "physicDmg", ske.physicDmg * actor._snakeSageDamage);
+                    var statGuard = ske.physicDmg;
+                    ske.physicDmg = BonTuongTalents.guard(target, ske.physicDmg, act, timepoint);
+                    BattleStats.guard(target, statGuard, ske.physicDmg, timepoint);
                     FourHeroTalents.directDamage(target, ske.physicDmg, act, timepoint);
 
                     //检查目标是否有伤害收集，有则收集之
@@ -12494,7 +12522,9 @@ var BattleActionGenerater = cc.Class.extend({
                 if (act._clayBlast) ske.magicDmg = act._clayBlast.damage;
 
 
+                var statRaw = ske.magicDmg;
                 ske.magicDmg -= Math.max(target.magicDef, 0) / (cfg.getValByKey("dam_times") <= 0 ? 1 : cfg.getValByKey("dam_times"));
+                var statBase = ske.magicDmg;
 
                 if(acthasvl)
                 {
@@ -12513,6 +12543,7 @@ var BattleActionGenerater = cc.Class.extend({
                 }
                 //检查魔免buff
                 var mcObj = this.magicBuffCounter(actor, target, bm, timepoint, ske.magicDmg);
+                var statBefore = ske.magicDmg;
                 var mc = HiruzenTalents.shot(cfg.id) && mcObj === 0 ? 0 : act._meiLava && mcObj === 0 ? 0 : (act._clayBlast || cfg.id == 47603) && mcObj === 0 ? 0 : mcObj.v;
                 var cancrit = !HiruzenTalents.shot(cfg.id) && (!act._meiLava && (cfg.id == 47603 || !act._clayBlast && this.canCrit(actor, actor.magicCirt * 100, false)));
 
@@ -12549,6 +12580,7 @@ var BattleActionGenerater = cc.Class.extend({
                     {
                         ske.magicDmg -= mc;
                     }
+                    BattleStats.blocked(act, target, true, statRaw, statBase, statBefore, ske.magicDmg, mcObj.a);
                     if (vareffect == SKILLEFFECT_FIREDAMAGE)
                     {
                         //如果有点燃buff，则伤害加倍
@@ -12834,6 +12866,9 @@ var BattleActionGenerater = cc.Class.extend({
                     if (timepoint < actor._snakeSageDamageUntil) stat_add(ske, "magicDmg", ske.magicDmg * actor._snakeSageDamage);
                     if (vareffect == SKILLEFFECT_MAGICDAMAGE && cfg.getValByKey("type") != SKILLTYPE_PASSIVE) FourHeroTalents.waterBonus(act, ske, timepoint, bm);
                     if (act._clayBlast) ske.magicDmg = Math.min(ske.magicDmg, act._clayBlast.damage);
+                    var statGuard = ske.magicDmg;
+                    ske.magicDmg = BonTuongTalents.guard(target, ske.magicDmg, act, timepoint);
+                    BattleStats.guard(target, statGuard, ske.magicDmg, timepoint);
                     FourHeroTalents.directDamage(target, ske.magicDmg, act, timepoint);
                     //检查目标是否有不死
                     if (target.getHp() <= 0)
@@ -13994,12 +14029,12 @@ var BattleActionGenerater = cc.Class.extend({
             ske.buffEffVal = effval;
 
             //特殊处理，如果防御力超过9000，则只能吸收5点
-            if (target.physicDef >= 9000)
+            if (target.physicDef >= 9000 && !BonTuongTalents.isPaperShield(cfg.id))
             {
                 ske.buffEffVal = 5;
             }
             //特殊处理，如果防御力超过9000，则只能吸收5点
-            if (target.magicDef >= 9000)
+            if (target.magicDef >= 9000 && !BonTuongTalents.isPaperShield(cfg.id))
             {
                 ske.buffEffVal = 5;
             }
@@ -14402,6 +14437,7 @@ var BattleActionGenerater = cc.Class.extend({
                 }
                 var hpBeforeExecution = target.getHp();
                 target.setHp(hpBeforeExecution - FourHeroTalents.protectHp(target, hpBeforeExecution, timepoint, true, act));
+                BattleStats.lost(target, hpBeforeExecution - target.getHp());
                 if (target.getHp() > 0) { ske.isactive = false; ske.removePoint = 1; return act; }
                 var dmg = 99999;
                 EventDispatcher.shared().dispatchEvent(BattleEvent.onHeal, timepoint, target, Math.floor(dmg));
@@ -14745,6 +14781,7 @@ var BattleActionGenerater = cc.Class.extend({
         LeeTalents.finishHit(act, timepoint);
         LeeTalents.update(target, timepoint);
         FourHeroTalents.afterHit(this, act, ske, effindex, timepoint);
+        BonTuongTalents.afterHit(act, ske, effindex, timepoint, bm);
 
         //检查是否被击杀，如果是则为施法者增加能量30点
         if (target.id > 0 && target.getHp() <= 0 && !target.powerSended)
@@ -14787,6 +14824,7 @@ var BattleActionGenerater = cc.Class.extend({
                     target.setHp(hasrevie.buffEffVal * target.getMaxHp());
                 }
                 hasrevie.revive = true;
+                BonTuongTalents.revived(target, timepoint + durTime);
 
                 // 重生后直接改变buff为消失buff，持续一秒
                 hasrevie.startCountPoint = 0;
@@ -15347,6 +15385,7 @@ var BattleActionGenerater = cc.Class.extend({
 
         var changeEff = [];     //需要变更数值的buff,在确定没有无敌的情况下最终一起计算
         var changeEffVal = [];
+        var statShare = [];
 
         var hasBufflimit = target.hasBuffLimit();
 
@@ -15397,6 +15436,7 @@ var BattleActionGenerater = cc.Class.extend({
                         }
                         var dm = sk.config.getValByKey("dam_times");
                         rtn += (num / (dm == 0 ? 1 : dm));
+                        statShare.push([ac.actor, (num / (dm == 0 ? 1 : dm)), 1]);
 
                         if (num > 0)
                         {
@@ -15424,6 +15464,8 @@ var BattleActionGenerater = cc.Class.extend({
                         {
                             //如果盾的血大于伤害，则返回全部吸收
                             rtn = damage;
+                            statShare = statShare.filter(function(r) { return !r[2]; });
+                            statShare.push([ac.actor, damage]);
                             changeEff.push(ske);
                             changeEffVal.push(ske.buffEffVal - damage);
                             allxishou = true;
@@ -15432,6 +15474,7 @@ var BattleActionGenerater = cc.Class.extend({
                         {
                             //如果盾的血量无法支持全部吸收，则减掉当前盾的免伤
                             rtn += ske.buffEffVal;
+                            statShare.push([ac.actor, ske.buffEffVal]);
 
                             //伤害仅剩下去掉免伤的部分
                             damage -= ske.buffEffVal;
@@ -15465,6 +15508,7 @@ var BattleActionGenerater = cc.Class.extend({
                 if (changeEff[i].buffEffVal == 0)
                 {
                     changeEff[i].removePoint = timepoint;
+                    BonTuongTalents.shieldBroken(actor, target, changeEff[i], timepoint);
                 }
             }
             //            if(rtn<0){
@@ -15479,7 +15523,7 @@ var BattleActionGenerater = cc.Class.extend({
             target.allxishou = true;
         }
 
-        return { v: rtn, n: needsp };
+        return { v: rtn, n: needsp, a: statShare };
     },
 
     /**
@@ -15511,6 +15555,7 @@ var BattleActionGenerater = cc.Class.extend({
 
         var changeEff = [];     //需要变更数值的buff,在确定没有无敌的情况下最终一起计算
         var changeEffVal = [];
+        var statShare = [];
 
         var hasBufflimit = target.hasBuffLimit();
 
@@ -15561,6 +15606,7 @@ var BattleActionGenerater = cc.Class.extend({
 
                         var dm = sk.config.getValByKey("dam_times");
                         rtn += (num / (dm == 0 ? 1 : dm));
+                        statShare.push([ac.actor, (num / (dm == 0 ? 1 : dm)), 1]);
 
                         if (rtn > 0)
                         {
@@ -15588,6 +15634,8 @@ var BattleActionGenerater = cc.Class.extend({
                         {
                             //如果盾的血大于伤害，则返回全部吸收
                             rtn = damage;
+                            statShare = statShare.filter(function(r) { return !r[2]; });
+                            statShare.push([ac.actor, damage]);
                             changeEff.push(ske);
                             changeEffVal.push(ske.buffEffVal - damage);
                             allxishou = true;
@@ -15596,6 +15644,7 @@ var BattleActionGenerater = cc.Class.extend({
                         {
                             //如果盾的血量无法支持全部吸收，则减掉当前盾的免伤
                             rtn += ske.buffEffVal;
+                            statShare.push([ac.actor, ske.buffEffVal]);
 
                             //伤害仅剩下去掉免伤的部分
                             damage -= ske.buffEffVal;
@@ -15628,6 +15677,7 @@ var BattleActionGenerater = cc.Class.extend({
                 if (changeEff[i].buffEffVal == 0)
                 {
                     changeEff[i].removePoint = timepoint;
+                    BonTuongTalents.shieldBroken(actor, target, changeEff[i], timepoint);
                 }
             }
             //            if(rtn<0){
@@ -15641,7 +15691,7 @@ var BattleActionGenerater = cc.Class.extend({
             target.allxishou = true;
         }
 
-        return { v: rtn, n: needsp };
+        return { v: rtn, n: needsp, a: statShare };
     },
 
     /**
@@ -15998,7 +16048,9 @@ var BattleActionGenerater = cc.Class.extend({
 var actionGeneraterInstance = null;
 
 BattleActionGenerater.instance = function() {
+    BattleStats.install();
     HiruzenTalents.install();
+    BonTuongTalents.install();
     MeiTalents.install();
     MuTalents.install();
     OrochimaruTalents.install();
@@ -16194,7 +16246,7 @@ var OrochimaruTalents = {
             var remaining = this.getHp() - damage;
             if (!talent || remaining >= this.getMaxHp() * 0.30) return kill.call(this, damage);
             this._oroShed = true;
-            if (remaining <= 0) this.setHp(1);
+            if (remaining <= 0) { BattleStats.lost(this, this.getHp() - 1); this.setHp(1); }
             else kill.call(this, damage);
             self.shed(this, talent, time);
         };
@@ -16249,6 +16301,7 @@ var OrochimaruTalents = {
         var hp = unit.getHp();
         // The talent heals a fixed fraction after cleansing, including cleansing anti-heal.
         unit.setHp(hp + this.value(skill, "var_1") * unit.getMaxHp());
+        BattleStats.healed(unit, unit, unit.getHp() - hp);
         this.event(BattleEvent.onHeal, time, unit, -Math.floor(unit.getHp() - hp));
         unit._oroImmuneUntil = time + skill.config.getValByKey("time") +
             (skill.getLevel() - 1) * skill.config.getValByKey("time_inc");
@@ -16351,10 +16404,11 @@ var OrochimaruTalents = {
                 poison.next += 1000;
                 var damage = poison.stacks * this.value(poison.talent, "var_1") * poison.actor.physicDmg;
                 if (damage > 0 && !this.immune(unit, time)) {
-                    var block = generator.physicBuffCounter(poison.actor, unit, model, time, damage);
+                    var statTick = damage, block = generator.physicBuffCounter(poison.actor, unit, model, time, damage);
                     if (block && block.v < 0) continue;
                     damage = Math.max(0, damage - (block && block.v || 0));
                     if (unit.allxishou) { unit.allxishou = false; damage = 0; }
+                    if (block) BattleStats.split(unit, statTick - damage, block.a);
                     if (damage > 0) {
                         var actual = Math.min(damage, unit.getHp());
                         unit.killHp(damage);
@@ -17223,6 +17277,568 @@ var MeiTalents = {
 /* End Mei talents. */
 
 
+/* Begin bon tuong talents: Kakuzu 10330, Konan 10360, 6P Madara 10700, Tsunade tre 10790, Gengetsu 10530. */
+var BonTuongTalents = {
+    CONTROL: [5, 16, 23, 27, 35, 42, 65],
+    ORB_FULL: 6, FRUIT_HITS: 10, MAX_FRUIT: 5, MAX_TAG: 5, MAX_HEART: 4,
+    STEAM_MS: 4000, STEAM_STACK: 5, MIRAGE_MS: 4000, MAX_MIRAGE: 3,
+
+    install: function() {
+        if (this.installed) return;
+        var rules = this, proto = BattleUnit.prototype;
+        var process = proto.onProcess, reset = proto.resetToDefaultProperty, kill = proto.killHp;
+        proto.onProcess = function(manager, time, step) {
+            var model = manager.battleModle;
+            if (model && model._b4At !== time) {
+                model._b4At = time;
+                rules.tickModel(model, time);
+            }
+            return process.call(this, manager, time, step);
+        };
+        proto.resetToDefaultProperty = function() {
+            var result = reset.apply(this, arguments);
+            if (this._b4Atk) this.magicDmg *= this._b4Atk;
+            return result;
+        };
+        proto.killHp = function(damage) {
+            if (!(damage > 0) || this.calledUnit || !(this.id > 0)) return kill.call(this, damage);
+            var before = this.getHp(), result = kill.call(this, damage);
+            rules.store(this, before - Math.max(0, this.getHp()));
+            return result;
+        };
+        this.installed = true;
+    },
+
+    selected: function(unit, id) {
+        if (!unit || !unit.hero || unit.calledUnit || !(unit.id > 0)) return null;
+        var skills = unit.hero.getSkills();
+        for (var i = 0; i < skills.length; i++) {
+            var skill = skills[i];
+            if (skill && skill.config.id == id && skill.status == 0 && skill.getLevel() > 0) return skill;
+        }
+        return null;
+    },
+    value: function(skill, field) {
+        var level = Math.max(0, Math.min(5, skill.getLevel() - 1));
+        return skill.config.getValByKey(field + "_base") + level * skill.config.getValByKey(field + "_inc");
+    },
+    plus: function(unit) {
+        return !!(unit.hero.quality && unit.hero.quality.quality >= 18);
+    },
+    alive: function(unit) {
+        return !!unit && unit.getHp() > 0 && !unit.outbattle;
+    },
+    isEnemy: function(a, b, model) {
+        return a !== b && BattleAI.shared().isAgUnit(model, a) !== BattleAI.shared().isAgUnit(model, b);
+    },
+    enemies: function(actor, model) {
+        return HiruzenTalents.livingEnemies(actor, model);
+    },
+    allies: function(actor, model) {
+        var self = this;
+        return (BattleAI.shared().isAgUnit(model, actor) ? model.attackGroup : model.defenceGroup).filter(function(u) {
+            return self.alive(u) && !u.calledUnit && !u.hasDissapear();
+        });
+    },
+    event: function(name, time, unit, value) {
+        EventDispatcher.shared().dispatchEvent(name, time, unit, value);
+        var manager = BattleManager.shared();
+        if (manager.replaydata) manager.replaydata.pushAction(time, name, [time, unit, value]);
+    },
+    later: function(model, at, run) {
+        (model._b4Jobs || (model._b4Jobs = [])).push({at: at, run: run});
+    },
+
+    // Hinh anh: buff an, tu tat khi het gio. duration = Infinity la hieu ung lap.
+    show: function(unit, id, time, duration) {
+        this.hide(unit, id, time);
+        var skill = new Skill(Config.skill[id]);
+        skill.setLevel(1);
+        (unit._b4Fx || (unit._b4Fx = {}))[id] = {skill: skill, end: time + (duration || skill.config.getValByKey("time"))};
+        this.event(BattleEvent.onBuffStart, time, unit, skill);
+    },
+    hide: function(unit, id, time) {
+        var fx = unit._b4Fx && unit._b4Fx[id];
+        if (!fx) return;
+        delete unit._b4Fx[id];
+        this.event(BattleEvent.onBuffEnd, time, unit, fx.skill);
+    },
+    // Hieu ung lap theo so tang: chi 1 trong cac id [base+1 .. base+max] duoc bat
+    level: function(unit, base, count, time) {
+        var key = "_b4Loop" + base, old = unit[key] || 0;
+        if (old === count) return;
+        if (old) this.hide(unit, base + old, time);
+        unit[key] = count;
+        if (count) this.show(unit, base + count, time, Infinity);
+    },
+
+    // Sat thuong phu: bo qua thu tru thang (18-19 nghin o doi manh se nuot het), van chiu giam % va mien nhiem;
+    // khong chi mang, khong kich hoat talent khac
+    strike: function(actor, target, id, damage, time, model) {
+        if (!(damage > 0) || !this.alive(target)) return 0;
+        var action = new BattleAction(), before = target.getHp();
+        action.actor = actor;
+        action.target = target;
+        action.skill = new Skill(Config.skill[id]);
+        action.skill.setLevel(1);
+        action._clayBlast = {damage: damage + Math.max(target.magicDef, 0), chain: {remaining: 0}, noArmor: true};
+        action._gaaraThornSeen = action._gaaraExecSeen = true;
+        var effect = action.skill.effects[0];
+        effect.isactive = true;
+        effect.startCountPoint = time;
+        BattleActionGenerater.instance().countSkillEffectByAction(action, 1, model, time);
+        this.event(BattleEvent.onHurt, time, target, action);
+        return Math.max(0, before - Math.max(0, target.getHp()));
+    },
+    queue: function(actor, target, id, level, time) {
+        return HakuTalentMechanics.queue(BattleActionGenerater.instance(), actor, target, id, level, time);
+    },
+    // by = nguoi hoi mau, chi de ghi vao bang Du lieu
+    heal: function(unit, amount, time, by) {
+        if (!(amount > 0) || !this.alive(unit)) return;
+        var run = function() { return unit.healHp(amount); };
+        var healed = Math.floor((typeof BattleStats === "undefined" ? run() : BattleStats.from(by || unit, run)) || 0);
+        if (healed > 0) this.event(BattleEvent.onHeal, time, unit, -healed);
+    },
+
+    tickModel: function(model, time) {
+        var units = model.attackGroup.concat(model.defenceGroup), i, unit;
+        if (!model._b4Dead) {
+            model._b4Dead = {};
+            for (i = 0; i < units.length; i++) this.start(units[i], model, time);
+        }
+        var jobs = model._b4Jobs;
+        for (i = 0; jobs && i < jobs.length; i++) {
+            if (time < jobs[i].at) continue;
+            var job = jobs.splice(i--, 1)[0];
+            job.run(time);
+        }
+        for (i = 0; i < units.length; i++) {
+            unit = units[i];
+            if (unit.getHp() <= 0 && !unit.calledUnit && !model._b4Dead[unit.id]) {
+                model._b4Dead[unit.id] = true;
+                this.died(unit, units, model, time);
+            }
+            this.tick(unit, model, time);
+        }
+    },
+    start: function(unit, model, time) {
+        var talent;
+        if ((talent = this.selected(unit, 40331))) this.hearts(unit, talent, this.plus(unit) ? 2 : 1, time);
+        if ((talent = this.selected(unit, 40362))) this.paperShield(unit, model, time);
+        if (this.selected(unit, 40702)) unit._b4DrainAt = time + 1000;
+        if ((talent = this.selected(unit, 40791))) {   // vao tran co san nua an
+            unit._b4Store = unit.getMaxHp() * this.value(talent, "var_2") * 0.5;
+            this.level(unit, 47790, 1, time);
+        }
+        if (this.selected(unit, 40531)) unit._b4SteamAt = time + 2000;
+        if (this.selected(unit, 40532)) {
+            this.mirage(unit, unit, time);
+            unit._b4MirageAt = time + this.MIRAGE_MS;
+        }
+    },
+    tick: function(unit, model, time) {
+        var fx = unit._b4Fx, dead = unit.getHp() <= 0;
+        if (fx) for (var id in fx) {
+            if (time >= fx[id].end || (dead && fx[id].end === Infinity)) this.hide(unit, id, time);
+        }
+        if (dead) {
+            if (unit._b4Mirage) this.dropMirage(unit, time);
+            return;
+        }
+        if (unit._b4SteamAt && time >= unit._b4SteamAt) {
+            unit._b4SteamAt = time + this.STEAM_MS;
+            this.steam(unit, model, time);
+        }
+        if (unit._b4MirageAt && time >= unit._b4MirageAt) {
+            unit._b4MirageAt = time + this.MIRAGE_MS;
+            this.giveMirage(unit, model, time);
+        }
+        if (unit._b4DrainAt) this.drain(unit, model, time);
+        if (unit._b4Store) this.autoRelease(unit, model, time);
+        if (unit.hero.config.id == 10330 && !unit._b4Half && unit.getHp() < unit.getMaxHp() * 0.5) {
+            var masks = this.selected(unit, 40332);
+            if (masks && this.plus(unit) && !unit.hasDissapear()) {
+                unit._b4Half = true;
+                this.maskBurst(unit, masks, 0.5, false, time, model);
+            }
+        }
+    },
+
+    /* ---- Kakuzu ---- */
+    hearts: function(unit, talent, count, time) {
+        count = Math.min(this.MAX_HEART, count);
+        var next = 1 + count * this.value(talent, "var_1"), old = unit._b4Atk || 1;
+        unit._b4Hearts = count;
+        unit._b4Atk = next;
+        unit.magicDmg *= next / old;
+        this.level(unit, 47330, count, time);
+    },
+    died: function(dead, units, model, time) {
+        for (var i = 0; i < units.length; i++) {
+            var unit = units[i], talent = this.selected(unit, 40331);
+            if (!talent || !this.alive(unit) || !this.isEnemy(unit, dead, model)) continue;
+            this.show(unit, 47335, time);
+            this.hearts(unit, talent, unit._b4Hearts + 1, time);
+            this.heal(unit, unit.getMaxHp() * this.value(talent, "var_2"), time);
+        }
+    },
+    revived: function(unit, at) {
+        var talent = this.selected(unit, 40332), model = BattleManager.shared().battleModle, self = this;
+        if (talent) this.later(model, at + 100, function(time) {
+            if (self.alive(unit)) self.maskBurst(unit, talent, 1, true, time, model);
+        });
+        if (unit._b4Hearts) {   // hieu ung lap bi xoa khi gia chet
+            var count = unit._b4Hearts;
+            this.later(model, at + 100, function(time) {
+                unit._b4Loop47330 = 0;
+                if (self.alive(unit)) self.level(unit, 47330, count, time);
+            });
+        }
+    },
+    maskBurst: function(unit, talent, factor, stun, time, model) {
+        var self = this, damage = this.value(talent, "var_1") * factor;
+        this.show(unit, 47336, time);
+        this.later(model, time + 1100, function(now) {
+            var targets = self.enemies(unit, model);
+            for (var i = 0; i < targets.length; i++) {
+                self.show(targets[i], 47337, now);
+                self.strike(unit, targets[i], 47337, damage * unit.magicDmg, now, model);
+                if (stun && self.alive(targets[i])) self.queue(unit, targets[i], 47338, talent.getLevel(), now);
+            }
+        });
+    },
+
+    /* ---- Konan ---- */
+    tag: function(actor, target, time) {
+        var tags = target._b4Tags;
+        if (!tags || tags.actor !== actor) tags = target._b4Tags = {actor: actor, count: 0};
+        if (tags.count >= this.MAX_TAG) return;
+        tags.count++;
+        this.level(target, 47360, tags.count, time);
+    },
+    detonate: function(actor, time, model) {
+        var talent = this.selected(actor, 40361);
+        if (!talent) return;
+        var units = model.attackGroup.concat(model.defenceGroup);
+        for (var i = 0; i < units.length; i++) {
+            var tags = units[i]._b4Tags;
+            if (!tags || tags.actor !== actor) continue;
+            units[i]._b4Tags = null;
+            this.level(units[i], 47360, 0, time);
+            if (!this.alive(units[i]) || units[i].hasDissapear()) continue;
+            this.show(units[i], 47366, time);
+            this.strike(actor, units[i], 47366, tags.count * this.value(talent, "var_1") * actor.magicDmg, time, model);
+        }
+    },
+    isPaperRain: function(id) {
+        return id == 20362 || id == 30362 || id >= 20366 && id <= 20368;
+    },
+    isPaperShield: function(id) {
+        return id == 47367;
+    },
+    guardianSkill: function(actor) {
+        var skill = actor.findSkillByConfigId(20363) || actor.findSkillByConfigId(30363);
+        return skill && skill.status == 0 ? skill : null;
+    },
+    paperShield: function(actor, model, time) {
+        var team = this.allies(actor, model);
+        for (var i = 0; i < team.length; i++) {
+            if (team[i] !== actor || actor.killPoint == 0) this.queue(actor, team[i], 47367, 1, time);
+        }
+    },
+    shieldBroken: function(attacker, target, effect, time) {
+        var acts = target.actions, model = BattleManager.shared().battleModle;
+        for (var i = 0; i < acts.length; i++) {
+            var id = acts[i].skill.config.id;
+            if (!this.isPaperShield(id) || acts[i].skill.effects.indexOf(effect) < 0) continue;
+            var talent = this.selected(acts[i].actor, 40362);
+            if (!talent) return;
+            this.show(target, 47369, time);
+            if (attacker && this.alive(attacker) && this.isEnemy(attacker, target, model)) {
+                this.queue(acts[i].actor, attacker, 47368, talent.getLevel(), time);
+            }
+            return;
+        }
+    },
+    konanDeath: function(unit, time, model) {
+        var self = this;
+        if (this.selected(unit, 40361)) this.later(model, time + 1600, function(now) { self.detonate(unit, now, model); });
+        if (this.selected(unit, 40362) && this.plus(unit)) this.paperShield(unit, model, time);
+    },
+
+    /* ---- 6P Madara ---- */
+    isSkillHit: function(action) {
+        var id = action.skill.config.id;
+        return id >= 20000 && (id < 47000 || id >= 48000) && !action._clayBlast && !action._meiLava;
+    },
+    guard: function(target, damage, action, time) {
+        return this.mirageGuard(target, damage, action, time);
+    },
+    blockControl: function() { return false; },   // moc cu trong engine van goi ham nay
+    // Moi lan dung chieu ban 2 vien vao dich it mau nhat; du 6 vien thi no trung toan bo dich
+    launchOrbs: function(unit, talent, time, model) {
+        var self = this, rate = this.value(talent, "var_1");
+        unit._b4Shot = (unit._b4Shot || 0) + 2;
+        var full = unit._b4Shot >= this.ORB_FULL;
+        if (full) unit._b4Shot = 0;
+        for (var i = 0; i < 2; i++) this.later(model, time + i * 180, function(now) {
+            var target = self.weakest(self.enemies(unit, model));
+            if (target) self.orbHit(unit, target, rate, now, model);
+        });
+        if (full) this.later(model, time + 1000, function(now) {
+            self.enemies(unit, model).forEach(function(target) {
+                self.orbHit(unit, target, self.value(talent, "var_2"), now, model);
+                if (self.plus(unit)) self.queue(unit, target, 47707, 1, now + 300);
+            });
+        });
+    },
+    weakest: function(units) {
+        var self = this;
+        return units.filter(function(u) { return self.alive(u); }).sort(function(a, b) {
+            return a.getHp() / a.getMaxHp() - b.getHp() / b.getMaxHp();
+        })[0];
+    },
+    orbHit: function(unit, target, rate, time, model) {
+        var self = this;
+        if (!this.alive(target)) return;
+        this.show(target, 47706, time);
+        this.later(model, time + 300, function(now) {
+            self.strike(unit, target, 47706, rate * unit.magicDmg, now, model);
+        });
+    },
+    controlled: function(unit, time) {
+        for (var i = 0; i < unit.actions.length; i++) {
+            var effects = unit.actions[i].skill.effects;
+            for (var j = 0; j < effects.length; j++) {
+                var e = effects[j];
+                if (e.isactive && e.doEffStarted && !e.immunityType && this.CONTROL.indexOf(e.buffStatus) >= 0 &&
+                    e.removePoint > time && e.removePoint < _timemax_) return true;
+            }
+        }
+        return false;
+    },
+    drain: function(unit, model, time) {
+        var due = time >= unit._b4DrainAt, total = 0, power = 0, i;
+        if (due) unit._b4DrainAt = time + 1000;
+        var talent = this.selected(unit, 40702), targets = this.enemies(unit, model);
+        for (i = 0; i < targets.length; i++) {
+            var target = targets[i], held = this.controlled(target, time);
+            if (held && !target._b4Root) { target._b4Root = true; this.show(target, 47708, time, Infinity); }
+            if (!held && target._b4Root) { target._b4Root = false; this.hide(target, 47708, time); }
+            if (!held || !due || unit.hasDissapear()) continue;
+            total += this.strike(unit, target, 47708, this.value(talent, "var_1") * (time < (unit._b4Moon || 0) ? 2 : 1) * unit.magicDmg, time, model);
+            unit._b4Sap = (unit._b4Sap || 0) + 1;
+        }
+        if (total > 0) {
+            var friend = this.weakest(this.allies(unit, model));
+            if (friend) {
+                this.show(friend, 47709, time);
+                this.heal(friend, total * this.value(talent, "var_2"), time, unit);
+            }
+        }
+        // Hut du 10 lan ket 1 qua: +10% cong Chakra den het tran
+        var fruit = Math.min(this.MAX_FRUIT, Math.floor((unit._b4Sap || 0) / this.FRUIT_HITS));
+        if (fruit > (unit._b4Fruit || 0)) {
+            var next = 1 + fruit * 0.1, old = unit._b4Atk || 1;
+            unit._b4Fruit = fruit;
+            unit._b4Atk = next;
+            unit.magicDmg *= next / old;
+        }
+    },
+
+    /* ---- Tsunade tre ---- */
+    // HP ban than mat tinh du, dong doi mat gop 1/2
+    store: function(hurt, lost) {
+        var model = BattleManager.shared().battleModle;
+        if (!(lost > 0) || !model) return;
+        var team = BattleAI.shared().isAgUnit(model, hurt) ? model.attackGroup : model.defenceGroup;
+        for (var i = 0; i < team.length; i++) {
+            var talent = team[i].hero && team[i].hero.config.id == 10790 && this.selected(team[i], 40791);
+            if (talent) this.fill(team[i], talent, team[i] === hurt ? lost : lost / 2);
+        }
+    },
+    fill: function(unit, talent, lost) {
+        var cap = unit.getMaxHp() * this.value(talent, "var_2");
+        unit._b4Store = Math.min(cap, (unit._b4Store || 0) + lost * this.value(talent, "var_1"));
+        if (unit.getHp() > 0) this.level(unit, 47790, unit._b4Store >= cap ? 2 : unit._b4Store >= cap * 0.25 ? 1 : 0,
+            BattleManager.shared().battleTime());
+    },
+    // An tu xa khi co nguoi trong doi duoi 60% HP va da tich duoc it nhat nua an
+    autoRelease: function(unit, model, time) {
+        var talent = unit._b4Store > 0 && this.alive(unit) && !unit.hasDissapear() && this.selected(unit, 40791);
+        if (!talent || unit._b4Store < unit.getMaxHp() * this.value(talent, "var_2") * 0.5) return;
+        var target = this.weakest(this.allies(unit, model));
+        if (target && target.getHp() < target.getMaxHp() * 0.6) this.release(unit, target, time, model);
+    },
+    release: function(unit, target, time, model) {
+        var self = this, amount = unit._b4Store;
+        unit._b4Store = 0;
+        this.level(unit, 47790, 0, time);
+        this.show(unit, 47793, time);
+        this.allies(unit, model).forEach(function(u) {
+            if (u !== target && !self.plus(unit)) return;
+            if (u !== unit) self.show(u, 47794, time);
+            self.heal(u, u === target ? amount : amount * 0.5, time, unit);
+        });
+    },
+    prepare: function(actor, idea, time) {
+        if (!actor.hero || actor.hero.config.id != 10790 || idea.skill.config.id != 10790) return;
+        var talent = this.selected(actor, 40792);
+        if (!talent) return;
+        actor._b4Hits = (actor._b4Hits || 0) + 1;
+        if (actor._b4Hits < (time < actor._b4Infuin ? 1 : 2)) return;
+        actor._b4Hits = 0;
+        var kick = idea.skill.clone();
+        kick.config = Config.skill[47796];
+        kick.setLevel(talent.getLevel());
+        idea.skill = kick;
+    },
+    quake: function(actor, target, damage, time, model) {
+        var x = target.getCurPosition().x;
+        var near = this.enemies(actor, model).filter(function(u) { return u !== target; });
+        near.sort(function(a, b) { return Math.abs(a.getCurPosition().x - x) - Math.abs(b.getCurPosition().x - x); });
+        for (var i = 0; i < near.length && i < 2; i++) {
+            this.show(near[i], 47798, time);
+            this.strike(actor, near[i], 47797, damage * 0.5, time, model);
+        }
+    },
+
+    /* ---- Gengetsu ---- */
+    // Phan than hoi nuoc: bam vao dich it mau nhat (theo %), phong len roi no; no xong tai sinh, lan sau manh hon
+    steam: function(unit, model, time) {
+        var talent = this.selected(unit, 40531), self = this;
+        if (!talent || unit.hasDissapear()) return;
+        var targets = this.enemies(unit, model);
+        targets.sort(function(a, b) { return a.getHp() / a.getMaxHp() - b.getHp() / b.getMaxHp(); });
+        targets = targets.slice(0, this.plus(unit) ? 2 : 1);
+        if (!targets.length) return;
+        var stack = unit._b4Steam || 0;
+        unit._b4Steam = Math.min(this.STEAM_STACK, stack + 1);
+        var power = this.value(talent, "var_1") * (1 + stack * this.value(talent, "var_2"));
+        targets.forEach(function(target) {
+            self.show(target, 47531, time);
+            self.later(model, time + 900, function(now) {
+                if (self.alive(target)) self.steamBlast(unit, target, power, now, model);
+            });
+        });
+    },
+    steamBlast: function(unit, target, power, time, model) {
+        var x = target.getCurPosition().x, damage = power * unit.magicDmg;
+        var near = this.enemies(unit, model).filter(function(u) { return u !== target; });
+        near.sort(function(a, b) { return Math.abs(a.getCurPosition().x - x) - Math.abs(b.getCurPosition().x - x); });
+        this.show(target, 47532, time);
+        this.strike(unit, target, 47532, damage, time, model);
+        for (var i = 0; i < near.length && i < 2; i++) {
+            this.show(near[i], 47533, time);
+            this.strike(unit, near[i], 47533, damage * 0.4, time, model);
+        }
+    },
+    // Ao anh Than Lau: do 1 chieu cua dich
+    mirage: function(actor, unit, time) {
+        if (!this.alive(unit) || unit._b4Mirage) return;
+        unit._b4Mirage = {actor: actor};
+        this.show(unit, 47535, time, Infinity);
+    },
+    dropMirage: function(unit, time) {
+        unit._b4Mirage = null;
+        this.hide(unit, 47535, time);
+    },
+    giveMirage: function(actor, model, time) {
+        var team = this.allies(actor, model), count = 0;
+        for (var i = 0; i < team.length; i++) if (team[i]._b4Mirage) count++;
+        if (count >= this.MAX_MIRAGE) return;
+        team = team.filter(function(u) { return !u._b4Mirage; });
+        team.sort(function(a, b) { return a.getHp() / a.getMaxHp() - b.getHp() / b.getMaxHp(); });
+        if (team.length) this.mirage(actor, team[0], time);
+    },
+    mirageGuard: function(target, damage, action, time) {
+        if (!(damage > 0) || !target.hero || !action.actor || !this.isSkillHit(action)) return damage;
+        var model = BattleManager.shared().battleModle, last = target._b4Fog, held = target._b4Mirage, talent;
+        if (!this.isEnemy(action.actor, target, model)) return damage;
+        if (target._b4Safe > time) return 1;
+        // Chieu nhieu nhip: ca chieu chi ton 1 ao anh
+        var key = action.actor.id + ":" + action.skill.config.id;
+        if (last && last.key === key && time <= last.until) damage = Math.max(1, damage * last.rate);
+        else if (held && (talent = this.selected(held.actor, 40532))) {
+            this.dropMirage(target, time);
+            this.show(target, 47536, time);
+            if (this.alive(action.actor)) this.queue(held.actor, action.actor, 47538, 1, time);
+            this.later(model, time + 50, function(now) {
+                this.heal(target, target.getMaxHp() * this.value(talent, "var_2"), now, held.actor);
+            }.bind(this));
+            target._b4Fog = {actor: held.actor, key: key, until: time + 3000, rate: 1 - this.value(talent, "var_1")};
+            damage = Math.max(1, damage * target._b4Fog.rate);
+        }
+        // Vuot Qua +4: don ket lieu dau tien chi trung ao anh
+        if (target.hero.config.id == 10530 && !target._b4Decoy && damage >= target.getHp() &&
+            this.plus(target) && (talent = this.selected(target, 40532))) {
+            target._b4Decoy = true;
+            target._b4Safe = time + 1500;
+            this.show(target, 47537, time);
+            this.heal(target, target.getMaxHp() * 0.25, time);
+            return 1;
+        }
+        return damage;
+    },
+
+    /* ---- Diem moc chung ---- */
+    cast: function(actor, idea, time, model) {
+        if (!actor.hero || !model || !idea.target) return;
+        var id = idea.skill.config.id, self = this, talent;
+        if (id == 20361 || id == 30361 || id == 20369 || id == 30369) {
+            if (this.selected(actor, 40361)) this.later(model, time + (id % 10000 == 361 ? 2000 : 1500), function(now) {
+                self.detonate(actor, now, model);
+            });
+        } else if (id >= 20701 && id <= 20705 || id >= 30701 && id <= 30705) {
+            if ((talent = this.selected(actor, 40701))) this.later(model, time + 800, function(now) {
+                if (self.alive(actor)) self.launchOrbs(actor, talent, now, model);
+            });
+            if (id % 10000 == 705 && this.plus(actor) && this.selected(actor, 40702)) actor._b4Moon = time + 5000;
+        } else if (id == 20531 || id == 30531) {
+            if (this.selected(actor, 40531)) this.later(model, time + 900, function(now) {
+                if (self.alive(actor)) self.steam(actor, model, now);
+            });
+        } else if (id == 20532 || id == 30532) {
+            if (this.selected(actor, 40532)) this.later(model, time + 1000, function(now) {
+                if (!self.alive(actor)) return;
+                self.allies(actor, model).forEach(function(u) { self.mirage(actor, u, now); });
+            });
+        } else if (id == 20793 || id == 30793) {
+            actor._b4Infuin = time + (id == 30793 ? 6000 : 10000);
+        }
+    },
+    // Khien Thien Su Giay = % khien Paper Guardian cua Konan, tinh toi thieu bang 10% HP toi da cua nguoi nhan
+    effectValue: function(action, index, value) {
+        var hp = action.target && action.target.getMaxHp ? action.target.getMaxHp() * 0.1 : 0;
+        if (action.skill.config.id != 47367 || index != 1) return value;
+        var talent = this.selected(action.actor, 40362), skill = this.guardianSkill(action.actor);
+        if (!talent) return value;
+        var cfg = skill ? skill.config : Config.skill[20363], level = skill ? skill.getLevel() : 1;
+        var full = cfg.getValByKey("var_2_base") + (level - 1) * cfg.getValByKey("var_2_inc");
+        return this.value(talent, "var_1") * Math.max(full, hp);
+    },
+    afterHit: function(action, effect, index, time, model) {
+        var actor = action.actor, target = action.target;
+        if (index != 1 || !actor || !actor.hero || !target || !(target.id > 0) || effect.immunityType || action._clayBlast ||
+            !((effect.physicDmg || 0) + (effect.magicDmg || 0) > 0) || !this.isEnemy(actor, target, model)) return;
+        var id = action.skill.config.id;
+        if (actor.hero.config.id == 10360 && this.alive(target) && this.selected(actor, 40361)) {
+            if (id == 10360) this.tag(actor, target, time);
+            else if (this.plus(actor) && this.isPaperRain(id) &&
+                time >= (target._b4RainAt || 0)) {
+                target._b4RainAt = time + 1200;   // 1 la moi dich cho 1 lan dung chieu
+                this.tag(actor, target, time);
+            }
+        }
+        if (id == 47796 && this.selected(actor, 40792)) {
+            if (this.alive(target)) this.show(target, 47795, time);
+            if (this.plus(actor)) this.quake(actor, target, effect.physicDmg, time, model);
+        }
+    }
+};
+/* End bon tuong talents. */
+
 /* Hiruzen selectable talents. */
 var HiruzenTalents = {
     install: function() {
@@ -17379,6 +17995,7 @@ var HiruzenTalents = {
             var block = generator.magicBuffCounter(b.actor, unit, model, time, b.damage);
             var damage = block && block.v < 0 ? 0 : Math.max(0, b.damage - (block && block.v || 0));
             if (unit.allxishou) { unit.allxishou = false; damage = 0; }
+            if (block && !(block.v < 0)) BattleStats.split(unit, b.damage - damage, block.a);
             if (!(damage > 0)) continue;
             var oldHp = unit.getHp();
             unit.killHp(damage);
@@ -17550,10 +18167,10 @@ var FourHeroTalents = {
     },
     protectHp: function(unit, damage, time, execute, action) {
         if (!(damage > 0) || !this.selected(unit, 40291)) return damage;
-        if (action && unit._samehadaHit == action && unit._samehadaHitTime === time) return 0;
+        if (action && unit._samehadaHit == action && unit._samehadaHitTime === time) { BattleStats.saved(unit, unit, Math.min(damage, Math.max(0, unit.getHp()))); return 0; }
         var hp = unit.getHp();
         if (!(hp > 0)) return damage;
-        if (!execute && time < unit._samehadaGuardUntil) damage *= 1 - unit._samehadaReduction;
+        if (!execute && time < unit._samehadaGuardUntil) { BattleStats.saved(unit, unit, damage * unit._samehadaReduction); damage *= 1 - unit._samehadaReduction; }
         var stages = [0.9, 0.6, 0.3];
         var stage = unit._samehadaStage || 0;
         while (stage < stages.length) {
@@ -17587,6 +18204,7 @@ var FourHeroTalents = {
                 }
                 if (clearedCharm) unit.removeIdea();
             }
+            BattleStats.saved(unit, unit, Math.min(damage, hp) - Math.max(0, hp - floor));
             return Math.max(0, hp - floor);
         }
         unit._samehadaStage = stage;
@@ -17706,6 +18324,122 @@ var FourHeroTalents = {
         }
     }
 };
+
+/* Begin battle stats. */
+// Thong ke cho bang "Du lieu" sau tran. Chi GHI SO, khong duoc doi ket qua tran dau.
+//   hp    : mau that su mat (khong tinh phan du khi bi ket lieu)
+//   self  : sat thuong tu do bang giap, giam %, khien cua chinh minh
+//   ally  : sat thuong do ho dong doi (khien / giap / giam % ma minh buff cho ho)
+//   heal  : mau that su hoi duoc, tinh cho nguoi hoi
+// Ne don va bat tu khong tinh la "nhan".
+var BattleStats = {
+    install: function() {
+        if (this.installed) return;
+        this.installed = true;
+        var self = this, unit = BattleUnit.prototype, gen = BattleActionGenerater.prototype;
+        var kill = unit.killHp, heal = unit.healHp, count = gen.countSkillEffectByAction;
+        unit.killHp = function(damage) {
+            var before = this.getHp(), result = kill.apply(this, arguments);
+            if (damage > 0) self.lost(this, before - Math.max(0, this.getHp()));
+            return result;
+        };
+        unit.healHp = function(amount) {
+            var before = this.getHp(), result = heal.apply(this, arguments);
+            if (this.getHp() > before) self.healed(this, self.healer(this, amount), this.getHp() - before);
+            return result;
+        };
+        gen.countSkillEffectByAction = function(act) {
+            var previous = self.act;
+            self.act = act;
+            try { return count.apply(this, arguments); } finally { self.act = previous; }
+        };
+        // Vao tran moi thi dem lai tu dau (tuong co the duoc dung lai)
+        var manager = BattleManager.prototype, place = manager.placeUnit;
+        if (place) manager.placeUnit = function() {
+            var result = place.apply(this, arguments), model = this.battleModle;
+            model.attackGroup.concat(model.defenceGroup).forEach(function(u) { u._stats = null; });
+            return result;
+        };
+        if (typeof ReplayData !== "undefined") {
+            var rec = ReplayData.prototype.recDmgTotal;
+            ReplayData.prototype.recDmgTotal = function() {
+                var result = rec.apply(this, arguments), rows = {};
+                this.bm.attackGroupBackup.concat(this.bm.defenceGroupBackup).forEach(function(u) { rows[u.id] = self.row(u); });
+                this.data.s = rows;
+                return result;
+            };
+        }
+    },
+    of: function(unit) { return unit._stats || (unit._stats = {hp: 0, self: 0, ally: 0, heal: 0}); },
+    row: function(unit) {
+        var s = this.of(unit);
+        return [Math.round(s.hp), Math.round(s.self), Math.round(s.ally), Math.round(s.heal)];
+    },
+    side: function(unit) {
+        var m = BattleManager.shared().battleModle, has = function(g) { return !!g && g.indexOf(unit) >= 0; };
+        if (!m || !unit) return 0;
+        return has(m.attackGroup) || has(m.attackGroupBackup) ? 1 : has(m.defenceGroup) || has(m.defenceGroupBackup) ? 2 : 0;
+    },
+    friend: function(a, b) { return a === b || (!!a && this.side(a) > 0 && this.side(a) === this.side(b)); },
+    // Goi fn voi nguoi hoi mau duoc chi ro (talent hoi mau cho dong doi)
+    from: function(source, fn) {
+        var previous = this.source;
+        this.source = source;
+        try { return fn(); } finally { this.source = previous; }
+    },
+    healer: function(unit, amount) {
+        if (this.source) return this.source;
+        var by = null;
+        if (this.act) by = this.act.actor;
+        else if (unit.hpresume < 0 && (amount === 0 - unit.hpresume || unit._oroCurse) && unit.hpresumefromAction) by = unit.hpresumefromAction.actor;
+        return this.friend(by, unit) ? by : unit;
+    },
+    lost: function(unit, value) { if (value > 0) this.of(unit).hp += value; },
+    healed: function(unit, by, value) { if (value > 0) this.of(by || unit).heal += value; },
+    saved: function(target, by, value) {
+        if (!(value > 0) || !isFinite(value)) return;
+        if (by && by !== target && this.friend(by, target)) this.of(by).ally += value;
+        else this.of(target).self += value;
+    },
+    // Chia phan da chan cho dung nguoi buff, theo ti le dong gop. shares = [[nguoi, so], ...]
+    split: function(target, value, shares) {
+        var total = 0, i;
+        if (!(value > 0)) return;
+        shares = (shares || []).filter(function(s) { return s[1] > 0; });
+        for (i = 0; i < shares.length; i++) total += shares[i][1];
+        if (!(total > 0)) return this.saved(target, target, value);
+        for (i = 0; i < shares.length; i++) this.saved(target, shares[i][0], value * shares[i][1] / total);
+    },
+    // Giap (thu) cua muc tieu: phan do dong doi buff va phan con lai cua chinh minh
+    armor: function(target, magic) {
+        var def = Math.max(magic ? target.magicDef : target.physicDef, 0), status = magic ? 9 : 8, rest = def, shares = [];
+        for (var i = 0; i < target.actions.length; i++) {
+            var act = target.actions[i];
+            if (!act.actor || act.actor === target) continue;
+            for (var j = 0; j < act.skill.effects.length; j++) {
+                var e = act.skill.effects[j];
+                if (!e.isactive || !e.doEffStarted || e.buffStatus != status || !(e.buffEffVal > 0)) continue;
+                var part = Math.min(rest, e.buffEffVal2 == 0 ? e.buffEffVal : def * e.buffEffVal / (1 + e.buffEffVal));
+                rest -= part;
+                shares.push([act.actor, part]);
+            }
+        }
+        shares.push([target, rest]);
+        return shares;
+    },
+    // raw: truoc giap; base: sau giap; before/after: truoc va sau khien + giam %
+    blocked: function(act, target, magic, raw, base, before, after, shares) {
+        after = target.allxishou ? 0 : Math.max(1, after);
+        // Sat thuong phu cua talent cong bu san phan giap nen giap khong chan gi
+        if (!(act._clayBlast && act._clayBlast.noArmor)) this.split(target, raw - Math.max(1, base), this.armor(target, magic));
+        this.split(target, before - after, shares);
+    },
+    guard: function(target, before, after, time) {
+        var fog = target._b4Fog;
+        this.saved(target, fog && time <= fog.until ? fog.actor : target, before - after);
+    }
+};
+/* End battle stats. */
 }
 /* End client talent battle engine. */
 
@@ -19146,3 +19880,14 @@ if(typeof SelectHeadView!=='undefined'){
     if (typeof setInterval === "function") setInterval(check, 1500);
 })();
 /* KAWAKI-RB-UI end */
+
+/* bang du lieu: raid */
+(function () {
+    if (typeof RaidTeam === "undefined" || !RaidTeam.damageSummary) return;
+    var summary = RaidTeam.damageSummary;
+    RaidTeam.damageSummary = function (bm) {
+        var rows = summary.apply(this, arguments);
+        rows.replaydata = bm.replaydata;
+        return rows;
+    };
+})();
