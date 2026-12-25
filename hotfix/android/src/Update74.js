@@ -17286,7 +17286,7 @@ var BonTuongTalents = {
     install: function() {
         if (this.installed) return;
         var rules = this, proto = BattleUnit.prototype;
-        var process = proto.onProcess, reset = proto.resetToDefaultProperty, kill = proto.killHp;
+        var process = proto.onProcess, reset = proto.resetToDefaultProperty;
         proto.onProcess = function(manager, time, step) {
             var model = manager.battleModle;
             if (model && model._b4At !== time) {
@@ -17298,12 +17298,6 @@ var BonTuongTalents = {
         proto.resetToDefaultProperty = function() {
             var result = reset.apply(this, arguments);
             if (this._b4Atk) this.magicDmg *= this._b4Atk;
-            return result;
-        };
-        proto.killHp = function(damage) {
-            if (!(damage > 0) || this.calledUnit || !(this.id > 0)) return kill.call(this, damage);
-            var before = this.getHp(), result = kill.call(this, damage);
-            rules.store(this, before - Math.max(0, this.getHp()));
             return result;
         };
         this.installed = true;
@@ -17407,6 +17401,7 @@ var BonTuongTalents = {
             model._b4Dead = {};
             for (i = 0; i < units.length; i++) this.start(units[i], model, time);
         }
+        if (model._b4Kat) this.katsuyuTick(model, time);
         var jobs = model._b4Jobs;
         for (i = 0; jobs && i < jobs.length; i++) {
             if (time < jobs[i].at) continue;
@@ -17427,11 +17422,9 @@ var BonTuongTalents = {
         if ((talent = this.selected(unit, 40331))) this.hearts(unit, talent, this.plus(unit) ? 2 : 1, time);
         if ((talent = this.selected(unit, 40362))) this.paperShield(unit, model, time);
         if (this.selected(unit, 40702)) unit._b4DrainAt = time + 1000;
-        if ((talent = this.selected(unit, 40791))) {   // vao tran co san nua an
-            unit._b4Store = unit.getMaxHp() * this.value(talent, "var_2") * 0.5;
-            this.level(unit, 47790, 1, time);
-        }
+        if ((talent = this.selected(unit, 40791)) && unit.hero.config.id == 10790) this.katsuyu(unit, talent, model, time);
         if (this.selected(unit, 40531)) unit._b4SteamAt = time + 2000;
+        if (this.selected(unit, 40792) && unit.hero.config.id == 10790) unit._b4AcidAt = time + this.ACID_FIRST;
         if (this.selected(unit, 40532)) {
             this.mirage(unit, unit, time);
             unit._b4MirageAt = time + this.MIRAGE_MS;
@@ -17450,12 +17443,15 @@ var BonTuongTalents = {
             unit._b4SteamAt = time + this.STEAM_MS;
             this.steam(unit, model, time);
         }
+        if (unit._b4AcidAt && time >= unit._b4AcidAt) {
+            unit._b4AcidAt = time + this.ACID_MS;
+            this.acid(unit, model, time);
+        }
         if (unit._b4MirageAt && time >= unit._b4MirageAt) {
             unit._b4MirageAt = time + this.MIRAGE_MS;
             this.giveMirage(unit, model, time);
         }
         if (unit._b4DrainAt) this.drain(unit, model, time);
-        if (unit._b4Store) this.autoRelease(unit, model, time);
         if (unit.hero.config.id == 10330 && !unit._b4Half && unit.getHp() < unit.getMaxHp() * 0.5) {
             var masks = this.selected(unit, 40332);
             if (masks && this.plus(unit) && !unit.hasDissapear()) {
@@ -17648,60 +17644,109 @@ var BonTuongTalents = {
     },
 
     /* ---- Tsunade tre ---- */
-    // HP ban than mat tinh du, dong doi mat gop 1/2
-    store: function(hurt, lost) {
-        var model = BattleManager.shared().battleModle;
-        if (!(lost > 0) || !model) return;
-        var team = BattleAI.shared().isAgUnit(model, hurt) ? model.attackGroup : model.defenceGroup;
-        for (var i = 0; i < team.length; i++) {
-            var talent = team[i].hero && team[i].hero.config.id == 10790 && this.selected(team[i], 40791);
-            if (talent) this.fill(team[i], talent, team[i] === hurt ? lost : lost / 2);
+    // Katsuyu Ho The: dau tran Katsuyu bao ca doi (ke ca thu trieu hoi) bang buff vo dich (hieu ung 13) cua game, nhu Shin Susenju Hashirama / Fujinheki Ashura
+    KAT_SHOW_MS: 700,   // cho Katsuyu hien hinh xong moi bam con sen len tung nguoi (vo dich co tac dung ngay tu giay 0)
+    side: function(unit, model) {
+        return BattleAI.shared().isAgUnit(model, unit) ? "a" : "d";
+    },
+    katsuyu: function(unit, talent, model, time) {
+        var kat = model._b4Kat || (model._b4Kat = {}), key = this.side(unit, model);
+        var until = time + this.value(talent, "var_1") * 1000, old = kat[key];
+        if (old && old.until >= until) return;   // 2 Tsunade cung doi: lay thoi gian dai hon
+        kat[key] = {actor: unit, talent: talent, start: time, until: until, at: time + this.KAT_SHOW_MS,
+            buffed: {}, covered: {}, count: 0, healed: 0, done: false};
+        this.show(unit, 47792, time);
+    },
+    katsuyuTick: function(model, time) {
+        for (var key in model._b4Kat) {
+            var k = model._b4Kat[key], team = key == "a" ? model.attackGroup : model.defenceGroup, i, u;
+            if (k.done) continue;
+            if (time >= k.until) {
+                k.done = true;
+                for (i = 0; i < team.length; i++) {
+                    u = team[i];
+                    if (!k.covered[u.id]) continue;
+                    this.hide(u, 47791, time);
+                    if (!this.alive(u)) continue;
+                    this.show(u, 47793, time);
+                    if (this.plus(k.actor)) {   // Vuot Qua +4: Katsuyu tan ra hoi mau
+                        var before = u.getHp();
+                        this.heal(u, u.getMaxHp() * this.value(k.talent, "var_2"), time, k.actor);
+                        k.healed += Math.max(0, u.getHp() - before);
+                    }
+                }
+                continue;
+            }
+            // Buff vo dich cua game (hieu ung 13, hinh 2037) cho moi nguoi con song ngay tu dau,
+            // ke ca thu trieu hoi moi ra trong luc Katsuyu con (het cung luc voi Katsuyu)
+            for (i = 0; i < team.length; i++) {
+                u = team[i];
+                if (k.buffed[u.id] || !(u.id > 0) || !this.alive(u)) continue;
+                k.buffed[u.id] = true;
+                this.queue(k.actor, u, 47799, k.talent.getLevel(), time);
+            }
+            for (i = 0; i < team.length; i++) if (k.buffed[team[i].id]) this.clampShield(k, team[i]);
+            if (time < k.at) continue;
+            // Con sen Katsuyu bam len tung nguoi sau khi Katsuyu lon tach ra
+            for (i = 0; i < team.length; i++) {
+                u = team[i];
+                if (k.covered[u.id] || !k.buffed[u.id] || !this.alive(u) || u.hasDissapear()) continue;
+                k.covered[u.id] = true;
+                k.count++;
+                this.show(u, 47791, time, k.until - time);
+            }
         }
     },
-    fill: function(unit, talent, lost) {
-        var cap = unit.getMaxHp() * this.value(talent, "var_2");
-        unit._b4Store = Math.min(cap, (unit._b4Store || 0) + lost * this.value(talent, "var_1"));
-        if (unit.getHp() > 0) this.level(unit, 47790, unit._b4Store >= cap ? 2 : unit._b4Store >= cap * 0.25 ? 1 : 0,
-            BattleManager.shared().battleTime());
+    // Vo dich het cung luc voi Katsuyu (thu trieu hoi ra muon khong duoc giu lau hon)
+    clampShield: function(k, unit) {
+        for (var i = 0; i < unit.actions.length; i++) {
+            if (unit.actions[i].skill.config.id != 47799) continue;
+            var e = unit.actions[i].skill.effects[0];
+            if (e.isactive && e.doEffStarted && e.removePoint > k.until) e.removePoint = k.until;
+        }
     },
-    // An tu xa khi co nguoi trong doi duoi 60% HP va da tich duoc it nhat nua an
-    autoRelease: function(unit, model, time) {
-        var talent = unit._b4Store > 0 && this.alive(unit) && !unit.hasDissapear() && this.selected(unit, 40791);
-        if (!talent || unit._b4Store < unit.getMaxHp() * this.value(talent, "var_2") * 0.5) return;
-        var target = this.weakest(this.allies(unit, model));
-        if (target && target.getHp() < target.getMaxHp() * 0.6) this.release(unit, target, time, model);
-    },
-    release: function(unit, target, time, model) {
-        var self = this, amount = unit._b4Store;
-        unit._b4Store = 0;
-        this.level(unit, 47790, 0, time);
-        this.show(unit, 47793, time);
-        this.allies(unit, model).forEach(function(u) {
-            if (u !== target && !self.plus(unit)) return;
-            if (u !== unit) self.show(u, 47794, time);
-            self.heal(u, u === target ? amount : amount * 0.5, time, unit);
+    // Talent 2 cu (Quai Luc) da thay bang Katsuyu Phun Axit ngay 25/12/2026; giu diem moc cho engine da cai
+    prepare: function() {},
+    // Katsuyu Phun Axit (40792): cu ACID_MS phun vao hang doc co nhieu dich nhat, giam thu Chakra (hieu ung 9)
+    ACID_FIRST: 4000, ACID_MS: 8000, ACID_COL: 40,
+    acid: function(unit, model, time) {
+        var talent = this.selected(unit, 40792), self = this;
+        if (!talent || unit.hasDissapear()) return;
+        var x0 = unit.getCurPosition().x, foes = this.enemies(unit, model).filter(function(u) {
+            return u.id > 0 && !u.hasDissapear();
+        });
+        if (!foes.length) return;
+        foes.sort(function(a, b) { return Math.abs(a.getCurPosition().x - x0) - Math.abs(b.getCurPosition().x - x0); });
+        var best = [], i, j;
+        for (i = 0; i < foes.length; i++) {
+            var x = foes[i].getCurPosition().x, col = [];
+            for (j = 0; j < foes.length; j++) if (Math.abs(foes[j].getCurPosition().x - x) <= this.ACID_COL) col.push(foes[j]);
+            if (col.length > best.length) best = col;
+        }
+        this.show(unit, 47792, time);
+        this.later(model, time + 500, function(now) {
+            if (!self.alive(unit)) return;
+            best.forEach(function(u) {
+                if (!self.alive(u)) return;
+                self.show(u, 47788, now);
+                self.queue(unit, u, 47787, talent.getLevel(), now);
+            });
         });
     },
-    prepare: function(actor, idea, time) {
-        if (!actor.hero || actor.hero.config.id != 10790 || idea.skill.config.id != 10790) return;
-        var talent = this.selected(actor, 40792);
-        if (!talent) return;
-        actor._b4Hits = (actor._b4Hits || 0) + 1;
-        if (actor._b4Hits < (time < actor._b4Infuin ? 1 : 2)) return;
-        actor._b4Hits = 0;
-        var kick = idea.skill.clone();
-        kick.config = Config.skill[47796];
-        kick.setLevel(talent.getLevel());
-        idea.skill = kick;
-    },
-    quake: function(actor, target, damage, time, model) {
-        var x = target.getCurPosition().x;
-        var near = this.enemies(actor, model).filter(function(u) { return u !== target; });
-        near.sort(function(a, b) { return Math.abs(a.getCurPosition().x - x) - Math.abs(b.getCurPosition().x - x); });
-        for (var i = 0; i < near.length && i < 2; i++) {
-            this.show(near[i], 47798, time);
-            this.strike(actor, near[i], 47797, damage * 0.5, time, model);
+    // Mei Terumi (10450): Yokai no Jutsu (20452/30452, phun voi) dat Vuot Qua +2: dich trung bi giam 36% thu Chakra
+    // trong luc bi an mon (7 / 10 giay, bang thoi gian giam thu vat ly cua chieu)
+    acidPlus: function(actor, target, id, time) {
+        if (actor.hero.config.id != 10450 || !actor.hero.quality || actor.hero.quality.quality < 16 || !this.alive(target)) return;
+        var hid = id == 30452 ? 47786 : 47785, until = time + Config.skill[hid].getValByKey("time");
+        // Khong cong don: dang dinh thi chi lam moi thoi gian
+        for (var i = 0; i < target.actions.length; i++) {
+            var a = target.actions[i], sid = a.skill.config.id, e = a.skill.effects[0];
+            if ((sid == 47785 || sid == 47786) && e.isactive) {
+                if (e.doEffStarted && e.removePoint < until) e.removePoint = until;
+                return;
+            }
         }
+        this.queue(actor, target, hid, 1, time);
     },
 
     /* ---- Gengetsu ---- */
@@ -17810,6 +17855,11 @@ var BonTuongTalents = {
     },
     // Khien Thien Su Giay = % khien Paper Guardian cua Konan, tinh toi thieu bang 10% HP toi da cua nguoi nhan
     effectValue: function(action, index, value) {
+        // Axit Katsuyu: dong an kieu so (0), doi % thanh so luc dinh de luc het tra lai dung so da tru
+        // (kieu % cua engine tra lai bang phep chia, lech khi trong luc do dinh them debuff khac)
+        var aid = action.skill.config.id;
+        if ((aid == 47785 || aid == 47786 || aid == 47787) && index == 1 && action.target)
+            return value * Math.max(0, action.target.magicDef);
         var hp = action.target && action.target.getMaxHp ? action.target.getMaxHp() * 0.1 : 0;
         if (action.skill.config.id != 47367 || index != 1) return value;
         var talent = this.selected(action.actor, 40362), skill = this.guardianSkill(action.actor);
@@ -17831,10 +17881,7 @@ var BonTuongTalents = {
                 this.tag(actor, target, time);
             }
         }
-        if (id == 47796 && this.selected(actor, 40792)) {
-            if (this.alive(target)) this.show(target, 47795, time);
-            if (this.plus(actor)) this.quake(actor, target, effect.physicDmg, time, model);
-        }
+        if (id == 20452 || id == 30452) this.acidPlus(actor, target, id, time);
     }
 };
 /* End bon tuong talents. */
