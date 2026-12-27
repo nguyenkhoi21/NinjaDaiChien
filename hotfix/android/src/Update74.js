@@ -10439,10 +10439,18 @@ var ShinobiExpeditionRankView = BaseLayer.extend({
     "use strict";
     if (typeof cc === "undefined" || typeof Player === "undefined") return;
     var definitions = {"302":{"path":"res/avatar_frames/animated-302.png","rects":[[1,1,250,250],[253,1,250,250],[505,1,250,250],[1,253,250,250],[253,253,250,250],[505,253,250,250],[1,505,250,250],[253,505,250,250],[505,505,250,250]],"sequence":[0,0,0,1,1,1,2,2,2,3,3,3,4,4,4,5,5,5,6,6,6,7,7,7,7,7,7,8,8,8,8,8,8],"rate":24},"303":{"path":"res/avatar_frames/animated-303.png","rects":[[1,1,216,168],[219,1,216,168],[437,1,216,168],[655,1,216,168],[873,1,216,168],[1,171,216,168],[219,171,216,168],[437,171,216,168],[655,171,216,168],[873,171,216,168],[1,341,216,168],[219,341,216,168],[437,341,216,168],[655,341,216,168],[873,341,216,168],[1,511,216,168],[219,511,216,168],[437,511,216,168],[655,511,216,168],[873,511,216,168]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19],"rate":24},"305":{"path":"res/avatar_frames/animated-304.png","rects":[[1,1,216,168],[219,1,216,168],[437,1,216,168],[655,1,216,168],[873,1,216,168],[1091,1,216,168],[1,171,216,168],[219,171,216,168],[437,171,216,168],[655,171,216,168],[873,171,216,168],[1091,171,216,168],[1,341,216,168],[219,341,216,168],[437,341,216,168],[655,341,216,168],[873,341,216,168],[1091,341,216,168],[1,511,216,168],[219,511,216,168],[437,511,216,168],[655,511,216,168],[873,511,216,168],[1091,511,216,168],[1,681,216,168],[219,681,216,168],[437,681,216,168],[655,681,216,168],[873,681,216,168],[1091,681,216,168],[1,851,216,168],[219,851,216,168],[437,851,216,168],[655,851,216,168],[873,851,216,168],[1091,851,216,168]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19,20,20,21,21,22,22,23,23,24,24,25,25,26,26,27,27,28,28,29,29,30,30,31,31,32,32,33,33,34,34,35,35],"rate":24},"306":{"path":"res/avatar_frames/animated-307.png","rects":[[1,1,216,249],[219,1,216,249],[437,1,216,249],[655,1,216,249],[873,1,216,249],[1,252,216,249],[219,252,216,249],[437,252,216,249],[655,252,216,249],[873,252,216,249],[1,503,216,249],[219,503,216,249],[437,503,216,249],[655,503,216,249],[873,503,216,249],[1,754,216,249],[219,754,216,249],[437,754,216,249],[655,754,216,249],[873,754,216,249]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19],"rate":24},"550":{"path":"res/avatar_frames/animated-901.png","rects":[[1,1,216,168],[219,1,216,168],[437,1,216,168],[655,1,216,168],[873,1,216,168],[1091,1,216,168],[1,171,216,168],[219,171,216,168],[437,171,216,168],[655,171,216,168],[873,171,216,168],[1091,171,216,168],[1,341,216,168],[219,341,216,168],[437,341,216,168],[655,341,216,168],[873,341,216,168],[1091,341,216,168],[1,511,216,168],[219,511,216,168],[437,511,216,168],[655,511,216,168],[873,511,216,168],[1091,511,216,168],[1,681,216,168],[219,681,216,168],[437,681,216,168],[655,681,216,168],[873,681,216,168],[1091,681,216,168]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19,20,20,21,21,22,22,23,23,24,24,25,25,26,26,27,27,28,28,29,29],"rate":24},"740":{"path":"res/avatar_frames/animated-740.png","rects":[[1,1,250,250],[253,1,250,250],[505,1,250,250],[757,1,250,250],[1,253,250,250],[253,253,250,250],[505,253,250,250],[757,253,250,250],[1,505,250,250],[253,505,250,250]],"sequence":[0,0,0,1,1,1,2,2,2,3,3,3,4,4,4,5,5,5,6,6,6,7,7,7,8,8,8,9,9,9],"rate":24}}; delete definitions[306];
+    /* KHUNG-307-790 */
+    definitions[307] = {"path":"res/avatar_frames/animated-308.png","rects":[[1,1,216,168],[219,1,216,168],[437,1,216,168],[655,1,216,168],[873,1,216,168],[1091,1,216,168],[1309,1,216,168],[1,171,216,168],[219,171,216,168],[437,171,216,168],[655,171,216,168],[873,171,216,168],[1091,171,216,168],[1309,171,216,168],[1,341,216,168],[219,341,216,168],[437,341,216,168],[655,341,216,168],[873,341,216,168],[1091,341,216,168],[1309,341,216,168],[1,511,216,168],[219,511,216,168],[437,511,216,168],[655,511,216,168],[873,511,216,168],[1091,511,216,168],[1309,511,216,168],[1,681,216,168],[219,681,216,168],[437,681,216,168],[655,681,216,168],[873,681,216,168],[1091,681,216,168],[1309,681,216,168],[1,851,216,168],[219,851,216,168],[437,851,216,168],[655,851,216,168],[873,851,216,168]],"sequence":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39],"rate":24};
+    definitions[790] = {"path":"res/avatar_frames/animated-790.png","rects":[[1,1,216,168],[219,1,216,168],[437,1,216,168],[655,1,216,168],[873,1,216,168],[1091,1,216,168],[1,171,216,168],[219,171,216,168],[437,171,216,168],[655,171,216,168],[873,171,216,168],[1091,171,216,168],[1,341,216,168],[219,341,216,168],[437,341,216,168],[655,341,216,168],[873,341,216,168],[1091,341,216,168],[1,511,216,168],[219,511,216,168],[437,511,216,168],[655,511,216,168],[873,511,216,168],[1091,511,216,168]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19,20,20,21,21,22,22,23,23],"rate":24};
     var animations = {};
     var byKey = {};
     function register(id) {
-        if (animations[id]) return animations[id];
+        if (animations[id]) {
+            var lostKey = "item_" + id + ".png";
+            if ((id == 307 || id == 790) && !cc.spriteFrameCache.getSpriteFrame(lostKey)) {
+                delete animations[id];
+            } else return animations[id];
+        }
         var data = definitions[id];
         var frames = data.rects.map(function (rect) {
             return new cc.SpriteFrame(data.path, cc.rect(rect[0], rect[1], rect[2], rect[3]));
@@ -10647,6 +10655,106 @@ var DRAGDISTANCE = 50;                      //牵引至目标的最近距离
 var NEWUNITIDBEGIN = 100000000000;          //召唤或者复活增加的ID值
 var NEWUNITIHTZS = 20000000000;             //复活敌方需要额外增加的id;
 
+
+/* KAWAKI-CU-MAY-KHACH */
+// Kawaki (Cũ) 19210: phong ấn, xuyên 63% khiên, DR-V2 và Hấp Thụ Nhẫn Thuật khi đi ải
+var hasKawakiSeal = function (unit) {
+    for (var i = 0; i < unit.actions.length; i++) {
+        var sk = unit.actions[i].skill, id = sk.config.id;
+        if (id < 39221 || id > 39225) continue;
+        var sealer = unit.actions[i].actor;
+        if (!sealer || !sealer.hero || !sealer.hero.quality || sealer.hero.quality.quality < 17) continue;
+        for (var j = 0; j < sk.effects.length; j++)
+            if (sk.effects[j].isactive && sk.effects[j].buffStatus == SKILLEFFECT_BUFFLIMIT) return true;
+    }
+    return false;
+};
+var kawakiCuCo = function (unit, ids) {
+    if (!unit || !unit.hero || !unit.hero.config || unit.hero.config.id != 19210) return false;
+    var skills = unit.hero.getSkills();
+    for (var i = 0; i < skills.length; i++)
+        if (skills[i] && ids.indexOf(Number(skills[i].config.id)) >= 0) return true;
+    return false;
+};
+var hasKawakiKarma = function (actor) { return kawakiCuCo(actor, [29224, 39224]); };
+var KawakiTimedTalent = {
+    ID: 49221,
+    PERIOD: 10000,
+    chakra: function (level) { return level >= 3 ? 1 : (level == 2 ? 0.75 : 0.5); },
+    physic: function (level) { return level >= 6 ? 1 : (level == 5 ? 0.75 : (level == 4 ? 0.5 : 0)); },
+    talent: function (unit) {
+        if (unit.hero.isTfDual && unit.hero.isTfDual()) {
+            var primary = unit.hero.getSelTfSkill();
+            if (!primary || primary.config.id != this.ID) return null;
+        }
+        var skills = unit.hero.getSkills();
+        for (var i = 0; i < skills.length; i++)
+            if (skills[i] && skills[i].config.id == this.ID && skills[i].status == 0 && skills[i].getLevel() > 0) return skills[i];
+        return null;
+    },
+    tick: function (unit, bmg, time) {
+        if (unit.id == -1 || !unit.hero || !unit.hero.config || unit.hero.config.id != 19210 || !(unit.getHp() > 0)) return;
+        // DR-V2 (Vượt +2, Thân Thể Karma+): tự giải mọi khống chế, bị phong ấn thì không
+        if (kawakiCuCo(unit, [39224]) && unit.hasDebuffEx() && !hasKawakiSeal(unit) && unit.getRdn(100) < 35) unit.removeAllDebuffEx();
+        if (!Config.skill[this.ID]) return;
+        var talent = this.talent(unit);
+        if (!talent) return;
+        talent.cooldown = 99;
+        if (unit._kawakiTalentModel !== bmg.battleModle) { unit._kawakiTalentModel = bmg.battleModle; unit._kawakiTalentNext = 0; }
+        if (time < unit._kawakiTalentNext) return;
+        unit._kawakiTalentNext = time + this.PERIOD;
+        var level = talent.getLevel(), targets = [unit], pool = unit.getAliveFriends(bmg.battleModle).slice(0);
+        var extra = unit.hero.quality && unit.hero.quality.quality >= 18 ? 2 : 0;
+        while (targets.length < extra + 1 && pool.length > 0) {
+            var friend = pool.splice(unit.getRdn(pool.length), 1)[0];
+            if (!friend || friend == unit || friend.calledUnit || !(friend.getHp() > 0) || friend.hasDissapear()) continue;
+            targets.push(friend);
+        }
+        for (var t = 0; t < targets.length; t++) {
+            var skill = new Skill(Config.skill[this.ID]);
+            skill.setLevel(level);
+            BattleActionGenerater.instance().generateLogic(unit, {skill: skill}, targets[t], null, time, [], [], 0, null);
+        }
+    }
+};
+(function () {
+    var process = BattleUnit.prototype.onProcess;
+    BattleUnit.prototype.onProcess = function (bmg, time) {
+        KawakiTimedTalent.tick(this, bmg, time);
+        return process.apply(this, arguments);
+    };
+})();
+
+/* KAWAKI-CU-CHOANG */ // Isshiki Giáng Lâm+ (39225): choáng + phong ấn không bị giải khống chế thường gỡ; Vượt +3: đang bị phong ấn thì không tự giải được
+(function (P) {
+    var HAM = ["removeAllDebuff", "hasDebuff"], TU_GIAI = ["hasJieYin", "hasJieYinDanTi"], i;
+    function boc(ten) {
+        var goc = P[ten];
+        if (typeof goc !== "function") return;
+        P[ten] = function () {
+            var an = null, acts = this.actions || [];
+            for (var a = 0; a < acts.length; a++) {
+                var sk = acts[a] && acts[a].skill;
+                if (!sk || !sk.config || sk.config.id != 39225) continue;
+                for (var e = 0; e < sk.effects.length; e++)
+                    if (sk.effects[e].isactive) { (an || (an = [])).push(sk.effects[e]); sk.effects[e].isactive = false; }
+            }
+            if (!an) return goc.apply(this, arguments);
+            try { return goc.apply(this, arguments); }
+            finally { for (var k = 0; k < an.length; k++) an[k].isactive = true; }
+        };
+    }
+    function chan(ten) {
+        var goc = P[ten];
+        if (typeof goc !== "function") return;
+        P[ten] = function () {
+            var r = goc.apply(this, arguments);
+            return r && typeof hasKawakiSeal === "function" && hasKawakiSeal(this) ? null : r;
+        };
+    }
+    for (i = 0; i < HAM.length; i++) boc(HAM[i]);
+    for (i = 0; i < TU_GIAI.length; i++) chan(TU_GIAI[i]);
+})(BattleUnit.prototype);
 
 var BattleActionGenerater = cc.Class.extend({
 
@@ -11263,6 +11371,29 @@ var BattleActionGenerater = cc.Class.extend({
      * @param timepoint
      */
     countSkillEffectByAction: function(act, effindex, bm, timepoint) {
+        if (act.skill.config.id == 49221 && effindex == 3 && KawakiTimedTalent.physic(act.skill.getLevel()) <= 0) {
+            act.skill.effects[2].isactive = false;
+            act.skill.effects[2].removePoint = 1;
+            return act;
+        }
+        /* KAWAKI-CU-PVD */ /* KAWAKI-CU-GAI-CHI-PHA */ // Kawaki (Cũ): 39221 Hắc Trụ Vũ+ phá vô địch trước đòn; 29223, 39223 Gai Thép gặp vô địch thì chỉ phá, đòn đó không gây sát thương
+        if (effindex == 1 && act.target && act.target.id > 0 && act.actor && act.actor !== act.target &&
+            act.actor.hero && act.actor.hero.config.id == 19210 &&
+            (act.skill.config.id == 29223 || act.skill.config.id == 39223 || act.skill.config.id == 39221) &&
+            act.target.hasDamageImmunity()) {
+            act.target.removeDamageImmunityBuff();
+            if (act.skill.config.id != 39221) {
+                var gaiSke = act.skill.effects[0];
+                gaiSke.isactive = false;
+                gaiSke.physicDmg = gaiSke.magicDmg = 0;
+                gaiSke.immunityType = 3;
+                gaiSke.removePoint = 1;
+                EventDispatcher.shared().dispatchEvent(BattleEvent.onImmunityEvent, timepoint, act.target, 3);
+                if (BattleManager.shared().replaydata)
+                    BattleManager.shared().replaydata.pushAction(timepoint, BattleEvent.onImmunityEvent, [timepoint, act.target, 3]);
+                return act;
+            }
+        }
         var actor = act.actor;
         var sk = act.skill;
         var cfg = sk.config;
@@ -11444,6 +11575,12 @@ var BattleActionGenerater = cc.Class.extend({
                         {
                             var na = act.clone();
                             na.skill.effects[effindex - 1].startCountPoint += (cfg.getValByKey("muti_target_time") * i + sk.castpause);
+                            if (cfg.id == 29221 || cfg.id == 39221 || cfg.id == 29222 || cfg.id == 39222)
+                            {
+                                for (var kwk = 0; kwk < na.skill.effects.length; kwk++)
+                                    if (kwk != effindex - 1 && na.skill.effects[kwk].startCountPoint)
+                                        na.skill.effects[kwk].startCountPoint += (cfg.getValByKey("muti_target_time") * i + sk.castpause);
+                            }
                             na.target = targetsAppend[i];
                             na.skill.effects[effindex - 1].isactive = true;
                             na.skill.effects[effindex - 1].doEffStarted = false;
@@ -11645,6 +11782,8 @@ var BattleActionGenerater = cc.Class.extend({
         }
         //===================================
 
+        if (cfg.id == 49221 && effindex == 2) effval = KawakiTimedTalent.chakra(sk.getLevel());
+        if (cfg.id == 49221 && effindex == 3) effval = KawakiTimedTalent.physic(sk.getLevel());
         effval = HakuTalentMechanics.effectValue(sk, effindex, effval);
         effval = BonTuongTalents.effectValue(act, effindex, effval);
         var efftime = 0;
@@ -11801,7 +11940,7 @@ var BattleActionGenerater = cc.Class.extend({
                 isshanbi = FourHeroTalents.dodge(target, ske5, timepoint);
             }
 
-            if (isshanbi)
+            if (isshanbi && !hasKawakiKarma(actor))
             {
                 LeeTalents.counter(this, act, timepoint, bm);
                 ske.physicDmg = 0;
@@ -11839,7 +11978,7 @@ var BattleActionGenerater = cc.Class.extend({
                 stat_add(ske, "physicDmg", act.dmgUpPersent * ske.physicDmg - ske.physicDmg);
 
                 var statRaw = ske.physicDmg;
-                ske.physicDmg -= Math.max(target.physicDef, 0) / (cfg.getValByKey("dam_times") <= 0 ? 1 : cfg.getValByKey("dam_times"));
+                ske.physicDmg -= Math.max(target.physicDef, 0) * (cfg.id == 39222 ? 0.2 : 1) / (cfg.getValByKey("dam_times") <= 0 ? 1 : cfg.getValByKey("dam_times"));
                 var statBase = ske.physicDmg;
                 if (ske.physicDmg <= 0)
                 {
@@ -12306,7 +12445,7 @@ var BattleActionGenerater = cc.Class.extend({
                 isshanbi = FourHeroTalents.dodge(target, skeshanbi, timepoint);
             }
 
-            if (isshanbi)
+            if (isshanbi && !hasKawakiKarma(actor))
             {
                 LeeTalents.counter(this, act, timepoint, bm);
                 ske.magicDmg = 0;
@@ -12523,7 +12662,7 @@ var BattleActionGenerater = cc.Class.extend({
 
 
                 var statRaw = ske.magicDmg;
-                ske.magicDmg -= Math.max(target.magicDef, 0) / (cfg.getValByKey("dam_times") <= 0 ? 1 : cfg.getValByKey("dam_times"));
+                ske.magicDmg -= Math.max(target.magicDef, 0) * (cfg.id == 39223 ? 0.2 : 1) / (cfg.getValByKey("dam_times") <= 0 ? 1 : cfg.getValByKey("dam_times"));
                 var statBase = ske.magicDmg;
 
                 if(acthasvl)
@@ -12998,6 +13137,13 @@ var BattleActionGenerater = cc.Class.extend({
         //血上限
         else if (vareffect == SKILLEFFECT_MAXHP || vareffect == SKILLEFFECT_MAXHP_EX)
         {
+            if (effval < 0 && actor !== target && hasKawakiKarma(target))
+            {
+                ske.isactive = false;
+                ske.buffStatus = 0;
+                ske.removePoint = timepoint;
+                return act;
+            }
             ske.buffStatus = vareffect;
             ske.buffEffVal = effval;
             ske.buffEffVal2 = cfg.getValByKey("var_" + effindex + "_type");
@@ -13640,7 +13786,16 @@ var BattleActionGenerater = cc.Class.extend({
                 monster.addBattleAction(ba);
             }
 
-            MuTalents.summoned(actor, monster, sk, timepoint);
+            MuTalents.summoned(actor, monster, sk, timepoint); /* GIAM-TOC */
+            if (monster.hero.config.id == 15313 && Config.skill[25015]) {
+                // mô tả chỉ ghi giảm tốc nên bỏ phần giảm công (var_1) của bị động này
+                var choCfg = Config.skill[25015], choSk = new Skill(choCfg), choMoi = Object.create(choCfg);
+                choMoi.getValByKey = function(k) { return k == "var_1_effect" ? 0 : choCfg.getValByKey(k); };
+                choSk.config = choMoi;
+                choSk.setLevel(1);
+                choSk.status = 0;
+                monster.addPassiveActionByList([choSk]);
+            }
             EventDispatcher.shared().dispatchEvent(BattleEvent.onNewUnitJoin, timepoint, actor, sk, monster);
 
             var bmg = BattleManager.shared();
@@ -14089,7 +14244,7 @@ var BattleActionGenerater = cc.Class.extend({
 
 
                     //增加查克拉需要计算弹道
-                    actor.willAddPower = effval;
+                    actor.willAddPower = (/* KAWAKI-CU-NO */ actor.hero && actor.hero.config.id == 19210 && actor.willAddPowerPoint > 0 ? actor.willAddPower || 0 : 0) + effval;
                     actor.willAddPowerPoint = timepoint + 1300;
 
                 }
@@ -15413,6 +15568,15 @@ var BattleActionGenerater = cc.Class.extend({
 
                 if (ske.buffStatus == SKILLEFFECT_PHYSICDAMAGEABSORB && ske.buffEffVal2 == 1 && ske.buffEffVal == 1)
                 {
+                    if ((actor !== target && hasKawakiKarma(actor))) {
+                        rtn += 0.37 * damage;
+                        statShare.push([ac.actor, 0.37 * damage, 1]);
+                        needsp = false;
+                        EventDispatcher.shared().dispatchEvent(BattleEvent.onImmunityEvent, timepoint, target, 5);
+                        if (BattleManager.shared().replaydata)
+                            BattleManager.shared().replaydata.pushAction(timepoint, BattleEvent.onImmunityEvent, [timepoint, target, 5]);
+                        continue;
+                    }
                     isimmunity = true;
                     ske.immunityType = 1;
                     break;
@@ -15435,8 +15599,8 @@ var BattleActionGenerater = cc.Class.extend({
                             needsp = false;
                         }
                         var dm = sk.config.getValByKey("dam_times");
-                        rtn += (num / (dm == 0 ? 1 : dm));
-                        statShare.push([ac.actor, (num / (dm == 0 ? 1 : dm)), 1]);
+                        rtn += (num / (dm == 0 ? 1 : dm)) * ((actor !== target && hasKawakiKarma(actor)) ? 0.37 : 1);
+                        statShare.push([ac.actor, (num / (dm == 0 ? 1 : dm)) * ((actor !== target && hasKawakiKarma(actor)) ? 0.37 : 1), 1]);
 
                         if (num > 0)
                         {
@@ -15582,6 +15746,15 @@ var BattleActionGenerater = cc.Class.extend({
 
                 if (ske.buffStatus == SKILLEFFECT_MAGICDAMAGEABSORB && ske.buffEffVal2 == 1 && ske.buffEffVal == 1)
                 {
+                    if ((actor !== target && hasKawakiKarma(actor))) {
+                        rtn += 0.37 * damage;
+                        statShare.push([ac.actor, 0.37 * damage, 1]);
+                        needsp = false;
+                        EventDispatcher.shared().dispatchEvent(BattleEvent.onImmunityEvent, timepoint, target, 5);
+                        if (BattleManager.shared().replaydata)
+                            BattleManager.shared().replaydata.pushAction(timepoint, BattleEvent.onImmunityEvent, [timepoint, target, 5]);
+                        continue;
+                    }
                     isimmunity = true;
                     ske.immunityType = 2;
                     break;
@@ -15605,8 +15778,8 @@ var BattleActionGenerater = cc.Class.extend({
                         }
 
                         var dm = sk.config.getValByKey("dam_times");
-                        rtn += (num / (dm == 0 ? 1 : dm));
-                        statShare.push([ac.actor, (num / (dm == 0 ? 1 : dm)), 1]);
+                        rtn += (num / (dm == 0 ? 1 : dm)) * ((actor !== target && hasKawakiKarma(actor)) ? 0.37 : 1);
+                        statShare.push([ac.actor, (num / (dm == 0 ? 1 : dm)) * ((actor !== target && hasKawakiKarma(actor)) ? 0.37 : 1), 1]);
 
                         if (rtn > 0)
                         {
@@ -17097,7 +17270,11 @@ var MeiTalents = {
         };
         var targets = BattleAI.prototype.getTargets;
         BattleAI.prototype.getTargets = function(model, unit, skill) {
-            if (rules.wallTalent(unit, skill)) return {t: unit, ta: rules.wallAllies(unit, model)};
+            if (rules.wallTalent(unit, skill)) return {t: unit, ta: rules.wallAllies(unit, model)}; /* GIAM-TOC */
+            if (skill.config.id == 40942) {
+                var sasuke = skill.config;
+                return targets.call(this, model, unit, {config: {id: 40942, getValByKey: function(k) { return k == "arng" ? SKILLARNG_ALLENEMY : sasuke.getValByKey(k); }}, getLevel: function() { return skill.getLevel(); }});
+            }
             return targets.apply(this, arguments);
         };
         this.installed = true;
@@ -17651,7 +17828,8 @@ var BonTuongTalents = {
     },
     katsuyu: function(unit, talent, model, time) {
         var kat = model._b4Kat || (model._b4Kat = {}), key = this.side(unit, model);
-        var until = time + this.value(talent, "var_1") * 1000, old = kat[key];
+        var foes = key == "a" ? model.defenceGroup : model.attackGroup, pve = true; /* KATSUYU-PVE-PVP */
+        var until = time + Math.round(1000 + Math.max(0, Math.min(5, talent.getLevel() - 1)) * (pve ? 800 : 100)), old = kat[key];
         if (old && old.until >= until) return;   // 2 Tsunade cung doi: lay thoi gian dai hon
         kat[key] = {actor: unit, talent: talent, start: time, until: until, at: time + this.KAT_SHOW_MS,
             buffed: {}, covered: {}, count: 0, healed: 0, done: false};
@@ -17702,7 +17880,7 @@ var BonTuongTalents = {
         for (var i = 0; i < unit.actions.length; i++) {
             if (unit.actions[i].skill.config.id != 47799) continue;
             var e = unit.actions[i].skill.effects[0];
-            if (e.isactive && e.doEffStarted && e.removePoint > k.until) e.removePoint = k.until;
+            if (e.isactive && e.doEffStarted && e.removePoint != k.until) e.removePoint = k.until;
         }
     },
     // Talent 2 cu (Quai Luc) da thay bang Katsuyu Phun Axit ngay 25/12/2026; giu diem moc cho engine da cai
