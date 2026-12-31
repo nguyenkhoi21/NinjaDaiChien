@@ -19879,15 +19879,15 @@ function prepareHaku19190(){
 function animateHaku19190(img,lobby){
     var n=0,active=false;
     function tick(){
-        if(lobby && gamePlayer.icon%100000!==19190){
+        if(lobby && lobby!==3 && gamePlayer.icon%100000!==19190){
             if(active){img.setSpriteFrame(gamePlayer.getIcon(null,true));img.scale=lobby===2?0.75:0.8;active=false;}
             return;
         }
         if(!active){img.setTexture(cc.textureCache.addImage('res/avatar_frames/haku.png'));active=true;}
-        img.scale=lobby===true?0.7:0.64;
+        if(lobby===3){if(img._coHaku===undefined||Math.abs(img.scale-img._coHaku)>0.0005){img._coHaku=img.scale*0.86;img.scale=img._coHaku;}}else img.scale=lobby===true?0.7:0.64;
         img.setTextureRect(cc.rect((n%10)*128,Math.floor(n/10)*128,128,128));n=(n+1)%80;
     }
-    tick();img.schedule(tick,0.05);
+    tick();if(lobby===3)img.scheduleOnce(function(){tick();},0);img.schedule(tick,0.05);
 }
 (function(){
     var send=Netty.prototype.sendPackage;
@@ -19901,7 +19901,7 @@ function animateHaku19190(img,lobby){
         if(isHaku)prepareHaku19190();
         var img=init.apply(this,arguments);
         if(img&&x===120&&arguments[3]&&y===arguments[3].height-70&&/^#head_/.test(key))animateHaku19190(img,2);
-        else if(isHaku&&img&&!(x===55&&y===WINSIZE.height-60))animateHaku19190(img,false);
+        else if(isHaku&&img&&!(x===55&&y===WINSIZE.height-60))animateHaku19190(img,key==='#head_19190.jpg'?3:false);
         return img;
     };
 })();
@@ -23331,3 +23331,134 @@ var DanhRank = (function () {
     return R;
 })();
 /* DANH-RANK end */
+/* KHUNG-DONG begin */
+/* Khung avatar động chạy cả trên nút bấm (chat, đấu trường, chọn khung), danh sách và sảnh, lòng khung nằm đúng giữa khuôn mặt.
+ * 306 (Baryon) đã có đoạn riêng lo ảnh rời và sảnh, ở đây chỉ lo ảnh ghép và căn nút. */
+(function () {
+    if (typeof cc === "undefined" || typeof NumUnit === "undefined" || typeof Player === "undefined") return;
+    var BANG = {"302":{"path":"res/avatar_frames/animated-302.png","rects":[[1,1,250,250],[253,1,250,250],[505,1,250,250],[1,253,250,250],[253,253,250,250],[505,253,250,250],[1,505,250,250],[253,505,250,250],[505,505,250,250]],"sequence":[0,0,0,1,1,1,2,2,2,3,3,3,4,4,4,5,5,5,6,6,6,7,7,7,7,7,7,8,8,8,8,8,8],"rate":24,"tam":[6,-2]},"303":{"path":"res/avatar_frames/animated-303.png","rects":[[1,1,216,168],[219,1,216,168],[437,1,216,168],[655,1,216,168],[873,1,216,168],[1,171,216,168],[219,171,216,168],[437,171,216,168],[655,171,216,168],[873,171,216,168],[1,341,216,168],[219,341,216,168],[437,341,216,168],[655,341,216,168],[873,341,216,168],[1,511,216,168],[219,511,216,168],[437,511,216,168],[655,511,216,168],[873,511,216,168]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19],"rate":24,"tam":[3,0]},"305":{"path":"res/avatar_frames/animated-304.png","rects":[[1,1,216,168],[219,1,216,168],[437,1,216,168],[655,1,216,168],[873,1,216,168],[1091,1,216,168],[1,171,216,168],[219,171,216,168],[437,171,216,168],[655,171,216,168],[873,171,216,168],[1091,171,216,168],[1,341,216,168],[219,341,216,168],[437,341,216,168],[655,341,216,168],[873,341,216,168],[1091,341,216,168],[1,511,216,168],[219,511,216,168],[437,511,216,168],[655,511,216,168],[873,511,216,168],[1091,511,216,168],[1,681,216,168],[219,681,216,168],[437,681,216,168],[655,681,216,168],[873,681,216,168],[1091,681,216,168],[1,851,216,168],[219,851,216,168],[437,851,216,168],[655,851,216,168],[873,851,216,168],[1091,851,216,168]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19,20,20,21,21,22,22,23,23,24,24,25,25,26,26,27,27,28,28,29,29,30,30,31,31,32,32,33,33,34,34,35,35],"rate":24,"tam":[4,0]},"306":{"path":"res/avatar_frames/animated-307.png","rects":[[1,1,216,249],[219,1,216,249],[437,1,216,249],[655,1,216,249],[873,1,216,249],[1,252,216,249],[219,252,216,249],[437,252,216,249],[655,252,216,249],[873,252,216,249],[1,503,216,249],[219,503,216,249],[437,503,216,249],[655,503,216,249],[873,503,216,249],[1,754,216,249],[219,754,216,249],[437,754,216,249],[655,754,216,249],[873,754,216,249]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19],"rate":24,"tam":[3,6.5]},"307":{"path":"res/avatar_frames/animated-308.png","rects":[[1,1,216,168],[219,1,216,168],[437,1,216,168],[655,1,216,168],[873,1,216,168],[1091,1,216,168],[1309,1,216,168],[1,171,216,168],[219,171,216,168],[437,171,216,168],[655,171,216,168],[873,171,216,168],[1091,171,216,168],[1309,171,216,168],[1,341,216,168],[219,341,216,168],[437,341,216,168],[655,341,216,168],[873,341,216,168],[1091,341,216,168],[1309,341,216,168],[1,511,216,168],[219,511,216,168],[437,511,216,168],[655,511,216,168],[873,511,216,168],[1091,511,216,168],[1309,511,216,168],[1,681,216,168],[219,681,216,168],[437,681,216,168],[655,681,216,168],[873,681,216,168],[1091,681,216,168],[1309,681,216,168],[1,851,216,168],[219,851,216,168],[437,851,216,168],[655,851,216,168],[873,851,216,168]],"sequence":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39],"rate":24,"tam":[3,-3]},"550":{"path":"res/avatar_frames/animated-901.png","rects":[[1,1,216,168],[219,1,216,168],[437,1,216,168],[655,1,216,168],[873,1,216,168],[1091,1,216,168],[1,171,216,168],[219,171,216,168],[437,171,216,168],[655,171,216,168],[873,171,216,168],[1091,171,216,168],[1,341,216,168],[219,341,216,168],[437,341,216,168],[655,341,216,168],[873,341,216,168],[1091,341,216,168],[1,511,216,168],[219,511,216,168],[437,511,216,168],[655,511,216,168],[873,511,216,168],[1091,511,216,168],[1,681,216,168],[219,681,216,168],[437,681,216,168],[655,681,216,168],[873,681,216,168],[1091,681,216,168]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19,20,20,21,21,22,22,23,23,24,24,25,25,26,26,27,27,28,28,29,29],"rate":24,"tam":[3,0]},"740":{"path":"res/avatar_frames/animated-740.png","rects":[[1,1,250,250],[253,1,250,250],[505,1,250,250],[757,1,250,250],[1,253,250,250],[253,253,250,250],[505,253,250,250],[757,253,250,250],[1,505,250,250],[253,505,250,250]],"sequence":[0,0,0,1,1,1,2,2,2,3,3,3,4,4,4,5,5,5,6,6,6,7,7,7,8,8,8,9,9,9],"rate":24,"tam":[2.5,0]},"790":{"path":"res/avatar_frames/animated-790.png","rects":[[1,1,216,168],[219,1,216,168],[437,1,216,168],[655,1,216,168],[873,1,216,168],[1091,1,216,168],[1,171,216,168],[219,171,216,168],[437,171,216,168],[655,171,216,168],[873,171,216,168],[1091,171,216,168],[1,341,216,168],[219,341,216,168],[437,341,216,168],[655,341,216,168],[873,341,216,168],[1091,341,216,168],[1,511,216,168],[219,511,216,168],[437,511,216,168],[655,511,216,168],[873,511,216,168],[1091,511,216,168]],"sequence":[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18,19,19,20,20,21,21,22,22,23,23],"rate":24,"tam":[3,0]}};
+    var ID = {};
+    function co(id) { var d = BANG[id]; return !!d && (!cc.sys.isNative || jsb.fileUtils.isFileExist(d.path)); }
+    /** Mã khung từ tên hình "#item_307.png"; không phải khung ở đây thì trả 0. */
+    function ma(k) {
+        var m = typeof k === "string" && /^#?item_(\d+)\.png$/.exec(k);
+        if (!m) return 0;
+        if (ID[m[1]] === undefined) ID[m[1]] = co(m[1]) ? Number(m[1]) : 0;
+        return ID[m[1]];
+    }
+    function o(id, i) { var d = BANG[id], r = d.rects[d.sequence[i % d.sequence.length]]; return cc.rect(r[0], r[1], r[2], r[3]); }
+    function an(f) { try { return f(); } catch (e) { cc.log("[Khung động] " + e); } }
+    function khai(id) {
+        var ten = "item_" + id + ".png", c = cc.spriteFrameCache, f = c.getSpriteFrame(ten);
+        if (!f) c.addSpriteFrame(new cc.SpriteFrame(BANG[id].path, o(id, 0)), ten);
+    }
+    /** Neo hình theo tâm lòng khung thay vì tâm ô ảnh. */
+    function neo(n, id, w, h) { var t = BANG[id].tam; if (w && h) n.setAnchorPoint(.5 + t[0] / w, .5 - t[1] / h); }
+    /** Ảnh khung tĩnh để lại độ lệch riêng trên hình; gắn lại bằng ô ảnh trơn để xóa. */
+    function xoaLech(s, id) { cc.Sprite.prototype.setSpriteFrame.call(s, new cc.SpriteFrame(BANG[id].path, o(id, 0))); }
+    function dung(s) { if (s && s._khungDong) { s.unschedule(s._khungDong); s._khungDong = null; s._khungDongId = 0; s.setAnchorPoint(.5, .5); } }
+    function chay(s, id, nut_) {
+        if (!s || !s.setTextureRect || !s.setTexture) return false;
+        if (s._khungDong && s._khungDongId === id) return true;
+        dung(s);
+        var tam = cc.textureCache.addImage(BANG[id].path), i = 0, n = BANG[id].sequence.length;
+        if (!tam) return false;
+        // đoạn chạy khung cũ mà đang chạy trên hình này thì tắt, không thì hai bên giành nhau
+        if (s._shinobiFrameTick) { s.unschedule(s._shinobiFrameTick); s._shinobiFrameTick = null; }
+        function buoc() { if (s._khungDong !== buoc) { s.unschedule(buoc); return; } s.setTextureRect(o(id, i)); i = (i + 2) % n; }
+        s._khungDong = buoc; s._khungDongId = id;
+        s._bar306 = false;
+        an(function () { xoaLech(s, id); });
+        s.setTexture(tam); buoc(); s.schedule(buoc, 1 / 12);
+        if (!nut_) neo(s, id, BANG[id].rects[0][2], BANG[id].rects[0][3]);
+        return true;
+    }
+
+    var layKhung = Player.prototype.getFrame;
+    Player.prototype.getFrame = function (icon) {
+        var id = Math.floor((icon || this.icon) / 100000);
+        if (ma("item_" + id + ".png")) an(function () { khai(id); });
+        return layKhung.apply(this, arguments);
+    };
+    var hinh = NumUnit.initImage;
+    NumUnit.initImage = function (x, y, k) {
+        var id = ma(k);
+        if (id === 306) return hinh.apply(this, arguments);
+        if (id) an(function () { khai(id); });
+        var s = hinh.apply(this, arguments);
+        if (s && typeof k === "string" && /^#?item_\d+\.png$/.test(k)) an(function () {
+            var dat = s.setSpriteFrame;
+            s.setSpriteFrame = function (f) {
+                dung(this);
+                var moi = ma(f), r;
+                if (moi === 306) moi = 0;
+                if (moi) an(function () { khai(moi); });
+                r = dat.apply(this, arguments);
+                if (moi) an(function () { chay(s, moi); });
+                return r;
+            };
+            if (id) chay(s, id);
+        });
+        return s;
+    };
+    var hai = NumUnit.initImageTwo;
+    NumUnit.initImageTwo = function (x, y, mat, k) {
+        var id = ma(k), haku = mat === "#head_19190.jpg", nho = arguments[8] < 1 && /^#head_/.test(mat);
+        if (!id && !haku && !nho) return hai.apply(this, arguments);
+        var a = Array.prototype.slice.call(arguments), s = null;
+        // bảng thông tin trong chat thu mặt còn 0.7 nên hở lòng khung: để cỡ thường. Mặt Haku là ô 128, to hơn mặt thường.
+        if (haku || nho) { while (a.length < 9) a.push(undefined); a[8] = haku ? 0.86 : 1; }
+        if (id) s = an(function () { khai(id); return cc.Sprite.create("#item_" + id + ".png"); });
+        if (s) a[3] = s;
+        var r = hai.apply(this, a);
+        if (s) an(function () { chay(s, id); });
+        return r;
+    };
+    var nut = NumUnit.initButtonUI;
+    NumUnit.initButtonUI = function (k) {
+        var id = ma(k);
+        if (id) an(function () { khai(id); });
+        var b = nut.apply(this, arguments);
+        if (b && id) an(function () {
+            neo(b, id, b.width, b.height);
+            var s = b.getVirtualRenderer && b.getVirtualRenderer(), i = 0, n = BANG[id].sequence.length, c = cc.spriteFrameCache;
+            if (id === 306) { if (s && s.setTextureRect && s.setTexture) xoaLech(s, id); return; }
+            if (chay(s, id, true)) return;
+            function buoc() {
+                var t = "khung_dong_" + id + "_" + BANG[id].sequence[i] + ".png";
+                if (!c.getSpriteFrame(t)) c.addSpriteFrame(new cc.SpriteFrame(BANG[id].path, o(id, i)), t);
+                b.loadTextureNormal(t, ccui.Widget.PLIST_TEXTURE); i = (i + 2) % n;
+            }
+            buoc(); b.schedule(buoc, 1 / 12);
+        });
+        return b;
+    };
+    if (typeof MainSceneLayer !== "undefined") {
+        var sanh = MainSceneLayer.prototype.animateNoelAvatarFrame;
+        MainSceneLayer.prototype.animateNoelAvatarFrame = function (b) {
+            var r = sanh && sanh.apply(this, arguments);
+            an(function () {
+                if (!b || !b.getNormalImage) return;
+                function xem() { an(function () { var id = ma("item_" + Math.floor(gamePlayer.icon / 100000) + ".png"), s = b.getNormalImage(); if (!id || id === 306) { if (s && s._khungDong) dung(s); return; } if (s && s._khungDongId !== id && chay(s, id)) s.setPosition(b.width / 2, b.height / 2); }); }
+                xem(); b.schedule(xem, .2);
+            });
+            return r;
+        };
+    }
+})();
+/* KHUNG-DONG end */
+/* KHOA-SKIP-THAP begin */
+(function () {
+    // Tháp Vô Tận: lượt đã làm mới sau khi cài gói (server gửi khoa_skip = 1) thì ẩn nút Skip. Lượt cũ đang leo dở vẫn có nút.
+    if (typeof NOEndTowerView === "undefined" || NOEndTowerView.prototype._khoaSkip) return;
+    var p = NOEndTowerView.prototype, cu = p.commitData;
+    p._khoaSkip = true;
+    p.commitData = function () {
+        var kq = cu.apply(this, arguments), d = this._data;
+        // gói tin mở rương không có khoa_skip: giữ giá trị nhận lần trước
+        if (d && d.khoa_skip !== undefined) this._dangKhoaSkip = Number(d.khoa_skip) === 1;
+        if (this._dangKhoaSkip && this._jump_btn) this._jump_btn.setVisible(false);
+        return kq;
+    };
+})();
+/* KHOA-SKIP-THAP end */
