@@ -22839,7 +22839,7 @@ var DanhRank = (function () {
             var g = R.sanh.gioiHan;
             this.moPopup("Luật chơi", function (n) {
                 var self = this;
-                ["Vào phòng là cấm chọn luôn: mỗi bên cấm 3 con, chọn, cấm thêm 2 rồi chọn nốt.",
+                ["Vào phòng là cấm chọn luôn: mỗi bên cấm 3 tướng mình có, chọn, cấm thêm 2 rồi chọn nốt.",
                     "Con nào bị cấm hoặc bên kia lấy rồi thì thôi, chọn con khác.",
                     "Để hết giờ là mất lượt cấm. Tới lượt chọn mà hết giờ thì máy lấy tướng trong Đội dự phòng.",
                     "Đội yếu hơn nhiều sẽ được buff thêm cho cân kèo.",
@@ -22989,7 +22989,7 @@ var DanhRank = (function () {
             n = this.giua;
             if (L || t.pha === "chuanBi") this.vong(n, 568, 54, 42, t.han, (L ? L.giay : 3) * 1000, 32);
             if (t.pha === "chuanBi" || t.pha === "tinh" || t.pha === "xong") return this.veChuanBi(n, t, a, b);
-            var khoa = a.khoa, tieu = cam ? L.ben < 0 ? khoa ? "Đã khóa cấm, chờ đối thủ" : "Cấm " + L.so + " tướng của đối thủ" : (luotToi ? "Đến lượt bạn: cấm" : b.ten + " đang cấm") + " tướng thứ " + this.thuCam(t) : luotToi ? "Đến lượt bạn: chọn " + L.so + " tướng" : "Lượt của " + b.ten + ": chọn " + L.so + " tướng";
+            var khoa = a.khoa, tieu = cam ? L.ben < 0 ? khoa ? "Đã khóa cấm, chờ đối thủ" : "Cấm " + L.so + " tướng" : (luotToi ? "Đến lượt bạn: cấm" : b.ten + " đang cấm") + " tướng thứ " + this.thuCam(t) : luotToi ? "Đến lượt bạn: chọn " + L.so + " tướng" : "Lượt của " + b.ten + ": chọn " + L.so + " tướng";
             this.vang(n, tieu, 568, 122, 24, {rong: 640});
             this.theLoc(n, 325, 160, this.vePhong);
             this.anh(n, "luoi", 568, 361);
@@ -23000,7 +23000,7 @@ var DanhRank = (function () {
             if (!cam && !luotToi) b.dau.forEach(function (id) { doi[id] = 1; });
             this._dau.forEach(function (id) { chon[id] = 1; });
             t.duoc.forEach(function (id) { duoc[id] = 1; });
-            var kho = (cam ? b.kho : a.kho).slice().sort(function (x, y) { return y.l - x.l; });
+            var kho = a.kho.slice().sort(function (x, y) { return y.l - x.l; });
             this.luoi(n, this.locKho(kho), {x: 292, y: 226, cot: 7, hang: 3, co: 70, bx: 92, by: 106, trangX: 568, trangY: 528, lai: this.vePhong,
                 trangThai: function (id) { return bi[id] ? "cam" : doi[id] ? "doi" : chon[id] ? cam ? "danhCam" : "chon" : (cam ? chan[id] : luotToi && !duoc[id]) ? "khoa" : ""; },
                 bam: function (id) {
