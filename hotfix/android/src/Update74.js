@@ -22438,6 +22438,7 @@ var DanhRank = (function () {
             R.view = this;
             this._man = "";
             this._bam = [];
+            this._bamChat = [];
             this._nhip = 0;
             this._dau = [];
             this._buoc = null;
@@ -22451,6 +22452,10 @@ var DanhRank = (function () {
             this._goc.setScale(this.s);
             this._goc.setPosition(0, (WINSIZE.height - CAO * this.s) / 2);
             this.addChild(this._goc, 1);
+            this._chat = new cc.Node(); // nằm ngoài _goc nên màn vẽ lại không làm mất chữ đang gõ
+            this._chat.setScale(this.s);
+            this._chat.setPosition(0, (WINSIZE.height - CAO * this.s) / 2);
+            this.addChild(this._chat, 2);
             cc.eventManager.addListener(cc.EventListener.create({
                 event: cc.EventListener.TOUCH_ONE_BY_ONE, swallowTouches: true,
                 onTouchBegan: function (t) { self.nhan(self._goc.convertToNodeSpace(t.getLocation())); return true; },
@@ -22473,6 +22478,10 @@ var DanhRank = (function () {
         /* bấm: danh sách vùng bấm, vùng thêm sau nằm trên */
         nhan: function (p) {
             this._giu = null;
+            for (var j = this._bamChat.length - 1; j >= 0; j--) {
+                var c = this._bamChat[j];
+                if (Math.abs(p.x - c.x) <= c.w / 2 && Math.abs(p.y - c.y) <= c.h / 2) { this._giu = c; return; }
+            }
             for (var i = this._bam.length - 1; i >= 0; i--) {
                 var b = this._bam[i];
                 if (b.tang !== this._tang) continue;
@@ -22486,7 +22495,7 @@ var DanhRank = (function () {
         tha: function (p) {
             var b = this._giu;
             this._giu = null;
-            if (!b || this._bam.indexOf(b) < 0) return; // màn vừa vẽ lại trong lúc giữ tay: nút cũ đã hủy, không đụng vào
+            if (!b || this._bam.indexOf(b) < 0 && this._bamChat.indexOf(b) < 0) return; // màn vừa vẽ lại trong lúc giữ tay: nút cũ đã hủy, không đụng vào
             if (b.nut) b.nut.setScale(b.nut._goc);
             if (Math.abs(p.x - b.x) > b.w / 2 + 12 || Math.abs(p.y - b.y) > b.h / 2 + 12) return;
             if (typeof SoundManager !== "undefined" && typeof res !== "undefined" && res.sndBtnClick) try { SoundManager.playEffect(res.sndBtnClick); } catch (e) { cc.log("[Đánh Rank] âm bấm: " + e); }
@@ -22502,6 +22511,8 @@ var DanhRank = (function () {
             this._dem = [];
             this._man = ten;
             this._popup = null;
+            this._goiY = null;
+            this.xepChat();
             if (this._tenNen !== nen) {
                 if (this._nen) this._nen.removeFromParent();
                 this._nen = cc.Sprite.create(P + nen + ".jpg");
@@ -22619,6 +22630,7 @@ var DanhRank = (function () {
         nhipVe: function () {
             if (!this._dem) return;
             this.veDem();
+            this.nhipChat();
             if (++this._nhip % 25 === 0) { // 5 giây hỏi lại một lần, phòng khi mất tin đẩy
                 if (this._man === "tim" || this._man === "tran") gui(["trang", this.t && this._man === "tran" ? this.t.phien : 0]);
                 else if (this._man === "sanh" && this._nhip % 75 === 0 && !this._popup) gui(["sanh"]);
@@ -22682,6 +22694,7 @@ var DanhRank = (function () {
                     return;
                 case "tim": case "dangTim": return this.veTim(d.hd === "tim" ? d.cho : d);
                 case "con": if (d.id && this._man === "tim") gui(["con", d.id]); return; // server hỏi máy còn ở màn tìm trận không
+                case "chat": return this.nhanChat(d);
                 case "mua": this._dangMua = false; bao(d.daMua ? "Đã mua 1 lượt" : "Lượt này đã mua rồi"); this.dongPopup(); return void gui(["sanh"]);
                 case "huyTim": this._man = "cho"; return void gui(["sanh"]);
                 case "hetTim": bao(d.loi || "Đã dừng tìm trận"); this._man = "cho"; return void gui(["sanh"]);
@@ -22713,7 +22726,9 @@ var DanhRank = (function () {
         nhanLoi: function (d) {
             if (d.hd === "hetTim") { bao(d.loi); this._man = "cho"; return void gui(["sanh"]); }
             if (d.hd === "phatLai") { this._choPhat = null; if (this._man === "tran" && this.t && this.t.pha === "xong") return this.veKetQua(); }
+            if (d.hd === "chat" && !this._guiChat) return; // xin lại tin lúc trận vừa hết: không cần báo
             bao(d.loi);
+            if (d.hd === "chat") { this._guiChat = null; return; }
             if (d.hd === "sanh" && this._man === "cho") return this.veCho(d.loi);
             if (d.hd === "mua") { this._dangMua = false; this.dongPopup(); return void gui(["sanh"]); }
             if (d.hd === "chon") { this._buoc = null; gui(["trang", 0]); }
@@ -22764,7 +22779,7 @@ var DanhRank = (function () {
                 self.chu(n, x[1], 74, y, 15, XAM, {can: "trai"});
                 self.chu(n, x[2], 186, y, 16, TRANG, {can: "trai", rong: 200});
             });
-            [["ic-hang", "Bảng hạng", function () { gui(["bangHang", 0, 0]); }], ["ic-qua", "Quà tuần", function () { gui(["tongKet"]); }], ["ic-su", "Lịch sử", function () { gui(["lichSu"]); }]].forEach(function (x, i) { self.tron(n, 76 + i * 104, x, i === 1 && d.coTongKet); });
+            [["ic-hang", "Bảng hạng", function () { gui(["bangHang", 0]); }], ["ic-qua", "Quà tuần", function () { gui(["tongKet"]); }], ["ic-su", "Lịch sử", function () { gui(["lichSu"]); }]].forEach(function (x, i) { self.tron(n, 76 + i * 104, x, i === 1 && d.coTongKet); });
             n = this.giua;
             this.anh(n, "hh-" + t.bac, 568, 208, {cao: 270});
             this.doan(n, 568, 330, t.doan, 1);
@@ -23017,7 +23032,8 @@ var DanhRank = (function () {
                 gui(["chon", t.buoc, self._dau, 1]);
             }, 23);
             else this.chu(n, cam ? "Đang chờ đối thủ cấm…" : "Đang chờ đối thủ chọn…", 568, 590, 18, VANG);
-            this.chu(n, cam ? L.ben < 0 ? "Hết giờ: chỉ tính tướng đã đánh dấu" : "Hết giờ mà chưa đánh dấu: mất lượt cấm" : "Hết giờ: lấy theo Đội dự phòng", 330, 590, 14, [219, 230, 242], {rong: 210});
+            this._goiY = this.chu(n, cam ? L.ben < 0 ? "Hết giờ: chỉ tính tướng đã đánh dấu" : "Hết giờ mà chưa đánh dấu: mất lượt cấm" : "Hết giờ: lấy theo Đội dự phòng", 330, 590, 14, [219, 230, 242], {rong: 210});
+            this._goiY.setVisible(!(this._c && this._c.mo)); // ô gõ chat đè lên chỗ này
             this.chu(n, cam && L.ben < 0 ? "Hai bên cấm cùng lúc, mở cùng lúc" : t.ke ? "Lượt sau: " + (t.ke.ben === t.toi ? "bạn" : b.ten) + (t.ke.loai === "cam" ? " cấm " : " chọn ") + t.ke.so : "Đây là lượt chọn cuối", 806, 590, 14, [219, 230, 242], {rong: 210});
             this.veDem();
         },
@@ -23089,6 +23105,150 @@ var DanhRank = (function () {
             this.veDem();
         },
 
+        /* ---------- trò chuyện lúc cấm chọn: chỉ hai người của trận thấy ---------- */
+        /** Gọi mỗi lần đổi màn. Còn đang cấm chọn thì giữ nguyên lớp chat, kể cả chữ đang gõ. */
+        xepChat: function () {
+            var t = this.t, co = this._man === "tran" && !!t && !!t.chat && (t.pha === "cam" || t.pha === "chon" || t.pha === "chuanBi");
+            if (!co) { if (this._c && this._c.hien) { this._c.hien = this._c.mo = false; this.veChat(); } return; }
+            if (!this._c || this._c.id !== t.id) { this._c = {id: t.id, tin: [], moi: 0, mo: false, hien: false, bong: [null, null]}; this._guiChat = null; }
+            if (this._c.hien) return;
+            this._c.hien = true;
+            this.veChat();
+            gui(["chat"]); // vào lại giữa trận thì lấy tin cũ
+        },
+        nhanChat: function (d) {
+            var c = this._c, self = this, moi = false;
+            if (!c || d.tran !== c.id || !d.tin) return;
+            d.tin.forEach(function (x) {
+                if (c.tin.some(function (y) { return y.id === x.id; })) return;
+                c.tin.push(x);
+                moi = true;
+                if (x.toi && self._guiChat) { if (self._go && self._go.getString() === self._guiChat) self._go.setString(""); self._guiChat = null; }
+                if (d.het || !x.toi && R.tatChat) return;
+                c.bong[x.toi ? 0 : 1] = {s: x.s, den: Date.now() + 5000};
+                if (!x.toi && !c.mo) c.moi++;
+            });
+            if (!moi) return;
+            c.tin.sort(function (x, y) { return x.id - y.id; });
+            if (c.hien) this.veChat();
+        },
+        nhipChat: function () {
+            var c = this._c, now = Date.now(), het = false, k;
+            if (!c || !c.hien) return;
+            for (k = 0; k < 2; k++) if (c.bong[k] && now >= c.bong[k].den) { c.bong[k] = null; het = true; }
+            if (het) this.veChat();
+        },
+        guiTin: function () {
+            var s = this._go ? this._go.getString() : "", now = Date.now();
+            if (!s.replace(/\s/g, "")) return bao("Hãy nhập tin nhắn");
+            if (this._guiChat && now - this._guiLuc < 2000) return; // đang chờ server trả lời
+            this._guiChat = s;
+            this._guiLuc = now;
+            gui(["chat", s]);
+        },
+        /** Xuống dòng theo bề rộng; từ dài quá thì cắt giữa từ. lui: chỗ chừa cho tên ở dòng đầu. */
+        xuongDong: function (s, rong, co, lui) {
+            var l = cc.LabelTTF.create("", "Arial", co), ra = [""], vua = function (v) { l.setString(v); return l.getContentSize().width <= rong - (ra.length === 1 ? lui || 0 : 0); };
+            s.split(" ").forEach(function (tu) {
+                var cu = ra[ra.length - 1], thu = cu ? cu + " " + tu : tu;
+                if (vua(thu)) { ra[ra.length - 1] = thu; return; }
+                if (cu || ra.length === 1 && lui) ra.push("");
+                (tu.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S]/g) || []).forEach(function (k) {
+                    if (ra[ra.length - 1] && !vua(ra[ra.length - 1] + k)) ra.push("");
+                    ra[ra.length - 1] += k;
+                });
+            });
+            return ra;
+        },
+        veChat: function () {
+            var c = this._c, self = this, n, phai;
+            if (this._chatVe) this._chatVe.removeFromParent();
+            this._chatVe = null;
+            this._bamChat = [];
+            if (this._goiY) this._goiY.setVisible(!c.mo);
+            if (!c.hien || !c.mo) { if (this._go) this._go.removeFromParent(); this._go = null; }
+            if (!c.hien) return;
+            n = this._chatVe = new cc.Node();
+            this._chat.addChild(n, 0);
+            phai = new cc.Node();
+            phai.setPosition(this.du * 2, 0);
+            n.addChild(phai);
+            var vung = function (x, y, w, h, fn) { self._bamChat.push({x: x, y: CAO - y, w: w, h: h, fn: fn}); };
+            // tắt, bật tin của đối thủ
+            this.anh(phai, R.tatChat ? "chat-tat" : "chat-bat", 1054, 589);
+            this.chu(phai, R.tatChat ? "Đã tắt" : "Tắt chat", 1080, 590, 17, TRANG, {can: "phai"});
+            vung(1054 + this.du * 2, 589, 164, 58, function () {
+                R.tatChat = !R.tatChat;
+                if (R.tatChat) { c.bong[1] = null; c.moi = 0; }
+                bao(R.tatChat ? "Đã tắt tin nhắn của đối thủ" : "Đã bật tin nhắn của đối thủ");
+                this.veChat();
+            });
+            [0, 1].forEach(function (k) { if (c.bong[k]) self.veBong(k ? phai : n, !k, c.bong[k].s); });
+            if (!c.mo) {
+                this.anh(n, "chat-nut", 64, 589);
+                this.chu(n, "Chat", 56, 590, 17, TRANG, {can: "trai"});
+                if (c.moi) {
+                    var d = cc.DrawNode.create();
+                    d.drawDot(cc.p(106, CAO - 566), 12, mau(TRANG));
+                    d.drawDot(cc.p(106, CAO - 566), 10, mau([222, 48, 34]));
+                    n.addChild(d, 2);
+                    this.chu(n, c.moi > 9 ? "9+" : c.moi, 106, 566, 13, TRANG, {vien: [150, 20, 14]});
+                }
+                vung(64, 589, 128, 58, function () { c.mo = true; c.moi = 0; this.veChat(); });
+                return;
+            }
+            this.anh(n, "chat-khung", 123, 409);
+            this.vang(n, "Trò chuyện", 44, 286, 17, {can: "trai"});
+            this.vang(n, "×", 212, 285, 26);
+            var y = 540, tin = c.tin.filter(function (x) { return x.toi || !R.tatChat; }), i, o = cc.DrawNode.create();
+            n.addChild(o, 1);
+            if (!tin.length) this.chu(n, R.tatChat ? "Đang tắt tin của đối thủ" : "Chưa có tin nhắn", 108, 410, 15, [180, 186, 194], {rong: 190});
+            for (i = tin.length - 1; i >= 0; i--) {
+                var x = tin[i], ten = cc.LabelTTF.create(x.toi ? "Bạn: " : "Đối thủ: ", "Arial", 15).getContentSize().width, ds = this.xuongDong(x.s, 192, 15, ten), cao = ds.length * 20 + 2, k, v = x.toi ? [255, 210, 63] : [195, 202, 211];
+                if (y - cao < 308) break;
+                y -= cao;
+                for (k = 0; k < 6; k++) this.o(o, k * 35, y, 35, cao, [v[0], v[1], v[2], 54 - k * 9]);
+                this.o(o, 0, y, 4, cao, v);
+                this.chu(n, x.toi ? "Bạn: " : "Đối thủ: ", 14, y + 11, 15, x.toi ? [255, 226, 122] : [213, 219, 227], {can: "trai"});
+                for (k = 0; k < ds.length; k++) if (ds[k]) this.chu(n, ds[k], k ? 14 : 14 + ten, y + 11 + k * 20, 15, [255, 255, 255], {can: "trai"});
+                y -= 4;
+            }
+            this.anh(n, "chat-go", 179, 589);
+            this.anh(n, "chat-gui", 395, 589);
+            this.vang(n, "Gửi", 395, 588, 20);
+            vung(113, 409, 246, 300, function () {}); // không bấm xuyên qua khung
+            vung(212, 286, 56, 44, function () { c.mo = false; this.veChat(); });
+            vung(173, 589, 346, 58, function () {});
+            vung(395, 589, 102, 60, this.guiTin);
+            if (this._go) return;
+            var e = this._go = new cc.EditBox(cc.size(304, 44), new cc.Scale9Sprite());
+            e.setPosition(168, CAO - 589);
+            if (e.setFontSize) e.setFontSize(18);
+            if (e.setFontColor) e.setFontColor(mau([255, 255, 255]));
+            if (e.setInputMode && cc.EDITBOX_INPUT_MODE_SINGLELINE !== undefined) e.setInputMode(cc.EDITBOX_INPUT_MODE_SINGLELINE);
+            if (e.setInputFlag && cc.EDITBOX_INPUT_FLAG_INITIAL_CAPS_SENTENCE !== undefined) e.setInputFlag(cc.EDITBOX_INPUT_FLAG_INITIAL_CAPS_SENTENCE);
+            e.setMaxLength(40);
+            e.setPlaceHolder("Nhập tin nhắn…");
+            this._chat.addChild(e, 3);
+        },
+        o: function (d, x, y, w, h, c) { var Y = CAO - y; d.drawPoly([cc.p(x, Y - h), cc.p(x + w, Y - h), cc.p(x + w, Y), cc.p(x, Y)], mau(c), 0, mau(c)); },
+        /** Bong bóng dưới avatar, đuôi chỉ lên avatar. */
+        veBong: function (n, trai, s) {
+            var self = this, ds = this.xuongDong(s, 190, 17), l = cc.LabelTTF.create("", "Arial", 17), rong = 42, h = ds.length * 23 + 17, d = cc.DrawNode.create(), nen = trai ? [230, 243, 255] : [255, 240, 228], x, dx = trai ? 44 : RONG - 44, y = 86;
+            ds.forEach(function (v) { l.setString(v); rong = Math.max(rong, l.getContentSize().width); });
+            rong += 28;
+            x = trai ? 14 : RONG - 14 - rong;
+            [[1.5, [12, 18, 28]], [0, nen]].forEach(function (v) { // lớp dưới là viền tối mỏng
+                var g = v[0], c = v[1], r = 11;
+                self.o(d, x + r, y - g, rong - 2 * r, h + 2 * g, c);
+                self.o(d, x - g, y + r, rong + 2 * g, h - 2 * r, c);
+                [[x + r, y + r], [x + rong - r, y + r], [x + r, y + h - r], [x + rong - r, y + h - r]].forEach(function (p) { d.drawDot(cc.p(p[0], CAO - p[1]), r + g, mau(c)); });
+                d.drawPoly([cc.p(dx - 9 - g, CAO - y - 1), cc.p(dx + 9 + g, CAO - y - 1), cc.p(dx, CAO - y + 13 + g * 1.5)], mau(c), 0, mau(c));
+            });
+            n.addChild(d, 6);
+            ds.forEach(function (v, i) { self.chu(n, v, x + 14, y + 20 + i * 23, 17, [24, 32, 46], {can: "trai", vien: nen, z: 7}); });
+        },
+
         /* ---------- kết quả ---------- */
         veKetQua: function () {
             var t = this.t, k = t.kq, m = k.toi, a = t.ben[t.toi], b = t.ben[1 - t.toi], n, self = this, s = m.bacSau, c = m.cong;
@@ -23138,17 +23298,11 @@ var DanhRank = (function () {
             this.tieuDe("Bảng hạng");
             this.nutDong(this.veSanh);
             n = this.giua;
-            [["Tất cả", 0], ["Server tôi", R.sanh.server], ["Server khác", -1], ["Tuần trước", -2]].forEach(function (x, i) {
-                var cx = 300 + i * 178, dang = i === 0 ? d.server === 0 : i === 1 ? d.server === R.sanh.server : i === 2 && d.server > 0 && d.server !== R.sanh.server;
-                self.anh(n, "tab-" + (dang ? 1 : 0), cx, 103);
-                self.chu(n, i === 2 && dang ? "Server " + d.server : x[0], cx, 103, 16, dang ? TRANG : [205, 218, 234]);
-                self.vung(n, cx, 103, 170, 44, function () {
-                    if (x[1] === -2) return gui(["tongKet"]);
-                    if (x[1] !== -1) return gui(["bangHang", 0, x[1]]);
-                    var sv = d.servers.filter(function (s) { return s !== R.sanh.server; });
-                    if (!sv.length) return bao("Chưa có server nào khác có người đánh rank");
-                    gui(["bangHang", 0, sv[(sv.indexOf(d.server) + 1) % sv.length]]);
-                });
+            ["Tuần này", "Tuần trước"].forEach(function (s, i) {
+                var cx = 479 + i * 178;
+                self.anh(n, "tab-" + (i ? 0 : 1), cx, 103);
+                self.chu(n, s, cx, 103, 16, i ? [205, 218, 234] : TRANG);
+                self.vung(n, cx, 103, 170, 44, function () { gui(i ? ["tongKet"] : ["bangHang", 0]); });
             });
             this.buc(n, dau1 ? d.rows.slice(0, 3) : (this._top3 || []), 270, 536, 1);
             if (dau1) this._top3 = d.rows.slice(0, 3);
@@ -23166,8 +23320,8 @@ var DanhRank = (function () {
             if (!d.rows.length) this.chu(n, "Chưa có ai đánh rank ở đây", 836, 300, 18, XAM);
             else if (!ds.length) this.chu(n, "Chưa có hạng 4 trở đi", 836, 300, 18, XAM);
             var tr = this._cuon > 0 || d.trang > 0, sau = this._cuon + moi < ds.length || d.trang < 24 && (d.trang + 1) * d.moiTrang < d.tong;
-            if (tr) this.nutNho(n, "Trang trước", 470, function () { if (self._cuon > 0) { self._cuon -= moi; self.veBang(d); } else gui(["bangHang", d.trang - 1, d.server]); });
-            if (sau) this.nutNho(n, "Trang sau", 470, function () { if (self._cuon + moi < ds.length) { self._cuon += moi; self.veBang(d); } else gui(["bangHang", d.trang + 1, d.server]); }, 1);
+            if (tr) this.nutNho(n, "Trang trước", 470, function () { if (self._cuon > 0) { self._cuon -= moi; self.veBang(d); } else gui(["bangHang", d.trang - 1]); });
+            if (sau) this.nutNho(n, "Trang sau", 470, function () { if (self._cuon + moi < ds.length) { self._cuon += moi; self.veBang(d); } else gui(["bangHang", d.trang + 1]); }, 1);
             this.anh(n, "hang-toi", 568, 590);
             this.vang(n, t.hang || "–", 80, 590, t.hang > 99 ? 23 : 30);
             this.mat(n, t.icon, 146, 590, 46);
